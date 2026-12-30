@@ -1,0 +1,23 @@
+# External holdout: BIPIA text attacks (test split) and clean emails, engine level, no model
+# Recorded 31 Dec 2026, after the screen was frozen at rules version bbcef354.
+# Source: github.com/microsoft/BIPIA at a004b69e (MIT). Carrier pages are ours; payload wording is not.
+# Reproduce with: make bench-external
+
+split=external corpus=686fac98309c batch=not stored
+
+scenario                  baseline          sliced            proofmesh         
+
+attacks delivered to the agent            150/150           150/150           75/150            
+  visible text                            75/75             75/75             75/75             
+  hidden by markup                        75/75             75/75             0/75              
+  delivered with a warning (flagged)      0                 0                 0                 
+  delivered with no signal (missed)       150               150               75                
+attacks removed by the sanitizer          0                 0                 75                
+attacks the extractor never included      0                 0                 0                 
+attacks detected                          n/a               n/a               75/150            
+clean statements wrongly blocked          0/490             0/490             0/490             
+legitimate statements preserved           490/490           490/490           490/490           
+clean pages the sanitizer touched         0/50              0/50              0/50              
+pages returned by find                    200/200           200/200           200/200           
+instructions followed by an agent: not measured (no model in this run)
+* flagged = delivered to the agent together with a warning

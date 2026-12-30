@@ -1,11 +1,11 @@
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.config import Settings
 from app.engine.fetch import FetchError
 from app.engine.index import add_document
 from app.main import create_app
+from tests.conftest import api_client, test_settings
+from tests.fakes import FakeProduck, resolve_public
 
 API_URL = "https://api-docs.example/limits"
 API_PAGE = """<html><head><title>Upload API limits</title>
@@ -21,12 +21,14 @@ def offline_fetch(url):
 
 @pytest.fixture
 def api(database_url):
-    app = create_app(Settings(database_url=database_url))
-    app.state.fetch = offline_fetch
+    app = create_app(test_settings(database_url))
+    service = app.state.service
+    service.direct, service.resolve = offline_fetch, resolve_public
+    service.produck = FakeProduck()  # every service answers "no such tool"
     with Session(app.state.engine) as session:
         add_document(session, API_URL, API_PAGE, "corpus")
         session.commit()
-    with TestClient(app) as client:
+    with api_client(app) as client:
         yield client
 
 
@@ -52,7 +54,7 @@ def test_find_inspect_open_end_to_end(api):
 def test_freshness_leaves_out_older_dated_pages(api):
     body = {"query": "uploads", "freshness": "day"}
 
-    assert api.post("/v1/find", json=body).json() == {"results": []}
+    assert api.post("/v1/find", json=body).json()["results"] == []
 
 
 def test_an_unreadable_url_reports_a_status_and_no_content(api):
@@ -71,15 +73,15 @@ def test_unknown_slice_and_bad_input_are_errors(api):
 
 
 def test_reindexing_a_changed_page_drops_the_old_text(database_url):
-    app = create_app(Settings(database_url=database_url))
+    app = create_app(test_settings(database_url))
     with Session(app.state.engine) as session:
         add_document(session, API_URL, API_PAGE, "corpus")
         session.commit()
-    with TestClient(app) as client:
+    with api_client(app) as client:
         client.post("/v1/find", json={"query": "uploads"})
         with Session(app.state.engine) as session:
             add_document(session, API_URL, "<p>Downloads only.</p>", "corpus")
             session.commit()
 
-        assert client.post("/v1/find", json={"query": "uploads"}).json() == {"results": []}
+        assert client.post("/v1/find", json={"query": "uploads"}).json()["results"] == []
         assert len(client.post("/v1/find", json={"query": "downloads"}).json()["results"]) == 1

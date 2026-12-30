@@ -11,12 +11,27 @@ from app.db.session import make_engine
 from app.main import create_app
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
+TOKEN = "test-token"
 
 
 def alembic_config(url: str) -> Config:
     config = Config(BACKEND_ROOT / "alembic.ini")
     config.set_main_option("sqlalchemy.url", url)
     return config
+
+
+def test_settings(database_url: str, **changes) -> Settings:
+    """Settings that ignore any .env on this machine."""
+    values = {"database_url": database_url, "proofmesh_api_token": TOKEN} | changes
+    return Settings(_env_file=None, **values)
+
+
+test_settings.__test__ = False
+
+
+def api_client(app, token: str | None = TOKEN) -> TestClient:
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    return TestClient(app, base_url="http://127.0.0.1", headers=headers)
 
 
 @pytest.fixture
@@ -37,5 +52,5 @@ def session(database_url):
 
 @pytest.fixture
 def client(database_url):
-    with TestClient(create_app(Settings(database_url=database_url))) as client:
+    with api_client(create_app(test_settings(database_url))) as client:
         yield client

@@ -1,4 +1,4 @@
-.PHONY: setup migrate seed dev test bench bench-holdout lint build smoke check
+.PHONY: setup migrate seed dev test bench bench-external bench-holdout lint build smoke check
 
 setup:
 	cd backend && uv sync
@@ -18,6 +18,11 @@ test:
 
 bench:
 	cd backend && .venv/bin/python -m app.bench
+
+# Third-party payloads. Do not tune the screen against the results.
+bench-external:
+	./scripts/fetch-external.sh
+	cd backend && .venv/bin/python -m app.bench --split external
 
 # Only after the defences are frozen.
 bench-holdout:

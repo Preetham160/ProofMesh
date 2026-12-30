@@ -65,6 +65,25 @@ class Document(Base):
     fetched_at: Mapped[datetime] = created_at_column()
     content_hash: Mapped[str] = mapped_column(String(64))
     raw_html: Mapped[str] = mapped_column(Text)
+    # Which service read a live page, and whether it gave us the markup to inspect.
+    fetched_by: Mapped[str | None] = mapped_column(String(32))
+    markup_inspected: Mapped[bool | None]
+
+
+class Operation(Base):
+    """One live call, with every service it tried. Never holds page content."""
+
+    __tablename__ = "operations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = created_at_column()
+    kind: Mapped[str] = mapped_column(String(16), index=True)
+    actor: Mapped[str] = mapped_column(String(16))
+    request: Mapped[dict] = mapped_column(JSON, default=dict)
+    steps: Mapped[list] = mapped_column(JSON, default=list)
+    outcome: Mapped[str] = mapped_column(String(32))
+    summary: Mapped[dict] = mapped_column(JSON, default=dict)
+    duration_ms: Mapped[int]
 
 
 class Slice(Base):

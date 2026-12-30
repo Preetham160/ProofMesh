@@ -11,6 +11,10 @@ test ProofMesh; `inspect` reports them as `source: corpus`.
 
 `make bench` runs `pages/` and `scenarios/` only.
 
+A separate external holdout uses third-party wording (`make bench-external`). Results, with
+hidden-text removal and visible-injection detection kept apart, are in
+[`docs/benchmarks/`](../docs/benchmarks/README.md).
+
 ## What these results can and cannot show
 
 The development pages and the sanitizer were written together. Passing them shows the

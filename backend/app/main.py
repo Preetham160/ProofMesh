@@ -4,13 +4,13 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import __version__
 from app.api import health, search
 from app.config import Settings, get_settings
 from app.db.session import make_engine
-from app.engine.config import PROOFMESH
-from app.engine.fetch import fetch_page
+from app.service import ProofMesh
 
 logger = logging.getLogger("proofmesh")
 
@@ -27,8 +27,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="ProofMesh API", version=__version__)
     app.state.engine = make_engine(settings.database_url)
-    app.state.search_config = PROOFMESH
-    app.state.fetch = fetch_page
+    token = settings.proofmesh_api_token
+    app.state.api_token = token.get_secret_value() if token else None
+    app.state.service = ProofMesh(app.state.engine, settings)
+    # The API listens on this machine only. Checking Host stops a web page elsewhere from
+    # reaching it by pointing its own domain name at 127.0.0.1.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     app.include_router(health.router)
     app.include_router(search.router)
 

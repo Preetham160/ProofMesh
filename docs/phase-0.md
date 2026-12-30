@@ -434,3 +434,11 @@ question
 
 Moved to optional: own agent loop on the Messages API (needs model credentials), autopsy and
 replay, Passport. The MCP server replaces the agent loop as the way an agent is shown using it.
+
+## 20. Amendments (31 Dec 2026, about 01:00 IST)
+
+- Page reading order is Firecrawl, own fetcher, Tavily extract (section 19 had the own fetcher
+  first). Configurable with `PROOFMESH_FETCH_PROVIDERS`.
+- An external holdout from BIPIA was added beside the person-written one, which is still empty.
+- The demonstration agent is a headless Claude Code process over MCP, so no API key is needed.
+- The report step files GitHub issues only. It has not run against GitHub.

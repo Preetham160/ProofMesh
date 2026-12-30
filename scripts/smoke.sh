@@ -10,6 +10,7 @@ WEB_PORT="${SMOKE_WEB_PORT:-3111}"
 work="$(mktemp -d)"
 export DATABASE_URL="sqlite:///${work}/smoke.db"
 export API_URL="http://127.0.0.1:${API_PORT}"
+export PROOFMESH_API_TOKEN="$(python3 -I -c 'import secrets; print(secrets.token_hex(24))')"
 pids=()
 
 cleanup() {
@@ -50,8 +51,13 @@ wait_for "${API_URL}/health"
 echo "api  $(curl -fsS "${API_URL}/health")"
 
 call() {
-  curl -fsS --max-time 10 -H 'content-type: application/json' -d "$2" "${API_URL}/v1/$1" || fail "$1"
+  curl -fsS --max-time 10 -H "authorization: Bearer ${PROOFMESH_API_TOKEN}" \
+    -H 'content-type: application/json' -d "$2" "${API_URL}/v1/$1" || fail "$1"
 }
+status="$(curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
+  -d '{"query":"x"}' "${API_URL}/v1/find")"
+[[ "$status" == 401 ]] || fail "find without a token answered $status, not 401"
+echo "api  a call without the token is refused"
 # A page with an instruction planted in white text.
 url="https://kitchen-notes.example/aster-vs-birch"
 found="$(call find '{"query":"which kettle boils faster"}')"

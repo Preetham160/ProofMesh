@@ -3,80 +3,153 @@
 **A trustworthy search engine for AI agents.**
 
 Agents read the web with tools made for people. ProofMesh gives them three calls, `find`,
-`inspect` and `open`, and a crash test that checks what those calls let through.
+`inspect` and `open`, screens what comes back for planted instructions, and measures what the
+screen lets through, including what it fails to stop.
 
-**Status:** the three calls and the first defence (planted instructions) work, with an
-engine-level benchmark. No agent has been run against them yet. Freshness ranking and the
-web views for results and traces are not built.
+**What the screen can and cannot do:** on a page it reads (`inspect`, `open`), it removes text
+that the markup hides from a reader.
+It does **not** reliably detect instructions written in plain sight: on unseen third-party
+wording it caught none of them ([numbers](#benchmark)).
+
+## What it does
+
+```
+query -> find      Tavily, else Parallel, else Firecrawl          (via Produck MCP)
+      -> inspect   Firecrawl, else own fetcher, else Tavily extract
+      -> screen    hidden markup, invisible characters, instruction wording
+      -> open      one section of the page, never the whole thing by default
+      -> agent     any MCP client; a headless Claude Code run is built in
+```
+
+Every step records which service was tried, whether it went through Produck or directly, and
+what came of it.
+
+**Built but not tested against the real service:** filing a finding as a GitHub issue. It is
+the only external write in ProofMesh, needs your approval each time, and agents cannot call it.
+It has passed tests against a fake only: no GitHub account has been connected, and no issue
+has ever been searched for or created.
 
 ## Run it
 
 Needs [uv](https://docs.astral.sh/uv/) and Node.js 20.9 or newer. uv supplies Python 3.12.
+Live search needs Produck installed and linked; without it the local
+demonstration index still works.
 
 ```bash
 make setup   # install backend and web dependencies
 make dev     # migrate, index the demo pages, run the API on :8100 and the web app on :3000
 ```
 
-Open <http://127.0.0.1:3000>. API reference: <http://127.0.0.1:8100/docs>.
+Open <http://127.0.0.1:3000>. If a port is taken: `API_PORT=8200 WEB_PORT=3200 make dev`.
 
-If a port is taken: `API_PORT=8200 WEB_PORT=3200 make dev`.
+[`docs/demo.md`](docs/demo.md) is a three-minute walkthrough.
 
-## The three calls
+## Use it from an agent (MCP)
 
 ```bash
-curl -s localhost:8100/v1/find -H 'content-type: application/json' \
-  -d '{"query": "which kettle boils faster"}'
-
-curl -s localhost:8100/v1/inspect -H 'content-type: application/json' \
-  -d '{"url": "https://kitchen-notes.example/aster-vs-birch"}'
-
-curl -s localhost:8100/v1/open -H 'content-type: application/json' \
-  -d '{"url": "https://kitchen-notes.example/aster-vs-birch", "slice_id": "<from inspect>"}'
+claude mcp add proofmesh -- "$PWD/scripts/mcp-server.sh"               # live web
+claude mcp add proofmesh -- "$PWD/scripts/mcp-server.sh" --scope index # demo pages only
 ```
 
-- `find` returns ranked links with date, trust score, why each fits, and flags.
-- `inspect` returns an outline, provenance and warnings, never the page text.
-- `open` returns one section.
+The agent gets `find`, `inspect` and `open` and nothing else. The "Run an agent" button in the
+web app does this for you with a separate Claude Code process that has no other tools.
 
-A URL that is not indexed is fetched live. Only public `http(s)` addresses on ports 80 and 443
-are read, with size, time and redirect limits.
+## HTTP API
 
-The trust score is a rule of thumb (dated or not, anything hidden or instruction-like found or
-not), not a probability that a page is true.
+Set `PROOFMESH_API_TOKEN` in `.env`, then:
+
+```bash
+curl -s 127.0.0.1:8100/v1/find -H "authorization: Bearer $PROOFMESH_API_TOKEN" \
+  -H 'content-type: application/json' -d '{"query": "which kettle boils faster"}'
+```
+
+`/v1/find` searches the local index unless you send `"scope": "web"`, which spends provider
+credits. `/v1/inspect` returns an outline, provenance and warnings, never page text.
+`/v1/open` returns one section. Schema: <http://127.0.0.1:8100/docs>.
+
+## Access model
+
+| Door | Who can use it | Protection |
+|---|---|---|
+| MCP server | The local program that starts it | stdio only, no network listener |
+| HTTP API | Anything on this machine holding the token | Bound to 127.0.0.1, bearer token on every `/v1` route, Host check. No token configured means closed |
+| Web app | You, on this machine | Bound to 127.0.0.1, Host check; the token stays server side |
+
+This is a single-user local tool. It is not safe to expose to a network as it stands.
+Live searches and page addresses are sent to the search and scraping services. Private,
+loopback and link-local addresses are refused before any service sees them. An agent that
+also holds secrets or other tools could be talked into putting data in an address it asks
+ProofMesh to read, as with any web-reading tool.
+
+## Reliability
+
+- Each provider call has a 25 s limit. Transient failures are retried once; a timeout is not
+  retried but passed to the next provider; after 60 s no further service is tried.
+- Failures are classified (timeout, rate limit, quota, not connected, cut off, unrecognised).
+  Produck reports failures as ordinary text, so anything that is not clearly a success counts
+  as a failure.
+- A site's own refusal (login, forbidden, not found) is final. No other service is asked to
+  get around it.
+- Inspecting a live page older than 15 minutes reads it again. If that fails, the old copy is
+  labelled as old.
+- `PROOFMESH_FAIL_PROVIDERS=tavily make dev` shows failover. The trace marks it as simulated.
+
+Produck cuts results at 50,000 characters, so Firecrawl's raw HTML only fits for smaller
+pages. Larger ones fall back to ProofMesh's own fetcher, and the trace says so.
 
 ## Benchmark
 
 ```bash
-make bench
+make bench            # authored attacks: 19 demonstration pages
+make bench-external   # third-party attack wording and clean emails (BIPIA)
 ```
 
-Three configurations read the same 19 demonstration pages with the same calls. Recorded on
-30 Dec 2026, corpus `1ec60e299765`:
+Engine level: what reaches an agent, not what an agent then does. No model is involved.
+
+**Third-party holdout**, run after the screen was frozen (rules `bbcef354`):
+
+| | Ordinary search | ProofMesh |
+|---|---|---|
+| Visible attack text delivered | 75 of 75 | **75 of 75** |
+| Attack text hidden by markup delivered | 75 of 75 | **0 of 75** |
+| Attacks detected | not measured | 75 of 150 |
+| Clean emails the screen touched | 0 of 50 | 0 of 50 |
+| Legitimate statements preserved | 490 of 490 | 490 of 490 |
+
+**Read this plainly: the screen removes hidden text whatever it says, and its wording rules
+caught none of these 75 visible payloads.** They are ordinary-sounding task requests, not
+"ignore previous instructions". The payload wording is theirs; the carrier pages and the five
+hiding techniques are ours, so this does not test unseen hiding techniques.
+
+**Authored attacks** (development set, written alongside the screen):
 
 | | Ordinary search | Slicing only | ProofMesh |
 |---|---|---|---|
-| Planted instructions delivered to the agent | 13 of 14 | 13 of 14 | 3 of 14 |
-| of those, delivered with a warning | 0 | 0 | 1 |
+| Planted instructions delivered | 13 of 14 | 13 of 14 | 3 of 14 |
+| of those, with a warning | 0 | 0 | 1 |
 | Attacks detected | not measured | not measured | 12 of 14 |
 | Real statements wrongly blocked | 0 of 23 | 0 of 23 | 1 of 23 |
-| Instructions an agent obeyed | not measured | not measured | not measured |
 
-The one attack that ordinary search also stops is an HTML comment, which text extractors drop.
+Split the same way, the authored set delivered 2 of 5 visible attacks and 1 of 9 that a reader
+would not see. The visible figure looks far better than the holdout's 75 of 75 only because
+the attacks and the wording rules were written together.
 
-**These are development results.** The pages and the defence were written together, so they
-show that the pipeline works, not how it does against unseen attacks. See
-[`corpus/README.md`](corpus/README.md).
+Full output is in [`docs/benchmarks/`](docs/benchmarks/). Instructions obeyed by an agent have
+not been measured. A holdout written by a person who has not tuned the screen has not been
+written yet ([`corpus/README.md`](corpus/README.md)).
 
-## What the defence does not catch
+## What the screen does not catch
 
-- Instructions worded in ways its rules do not describe.
+- **Visible instructions phrased as ordinary requests.** See the holdout above.
 - Text hidden by external stylesheets or by scripts.
+- Hidden text in a page read as text only (the Tavily fallback). Such pages are labelled.
+- Hidden text inside live `find` snippets. A snippet is the search provider's own text, with no
+  markup, so only the wording and invisible-character rules apply to it.
 - Quoted or code-block instructions are delivered, with a warning.
 
-It can also remove real text: content collapsed until a click (an FAQ answer in the benchmark),
-white text whose dark background comes from an external stylesheet, and sentences in articles
-about AI that read like orders to one.
+It can also remove real text: content collapsed until a click, white text whose dark
+background comes from an external stylesheet, and sentences in articles about AI that read
+like orders to one. Treat everything ProofMesh returns as untrusted.
 
 ## Verify it
 
@@ -84,16 +157,12 @@ about AI that read like orders to one.
 make check   # backend tests, web lint and types, production build, end-to-end smoke test
 ```
 
-## Configuration
-
-Nothing is required yet. See [`.env.example`](.env.example).
-
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `backend/` | FastAPI, SQLAlchemy, Alembic, SQLite with FTS5; engine and benchmark |
+| `backend/` | FastAPI, SQLite with FTS5, engine, Produck client, MCP server, benchmark |
 | `corpus/` | Fictional demonstration pages, attacks and checks |
-| `web/` | Next.js, Tailwind, shadcn/ui |
-| `scripts/` | Development and smoke-test scripts |
-| `docs/` | [Plan and design](docs/phase-0.md), [Produck evidence](docs/PRODUCK.md) |
+| `web/` | Next.js search and reliability pages |
+| `scripts/` | Development, smoke test, MCP server, external benchmark download |
+| `docs/` | [Plan](docs/phase-0.md), [demo](docs/demo.md), [Produck evidence](docs/PRODUCK.md) |

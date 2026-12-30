@@ -6,6 +6,12 @@ cd "$(dirname "$0")/.."
 API_PORT="${API_PORT:-8100}"
 WEB_PORT="${WEB_PORT:-3000}"
 export API_URL="http://127.0.0.1:${API_PORT}"
+# The API and the web app share this token. A new one is made for each run unless you set
+# one in the environment or in .env.
+if [[ -z "${PROOFMESH_API_TOKEN:-}" && -f .env ]]; then
+  PROOFMESH_API_TOKEN="$(sed -n 's/^PROOFMESH_API_TOKEN=//p' .env | head -1)"
+fi
+export PROOFMESH_API_TOKEN="${PROOFMESH_API_TOKEN:-$(python3 -I -c 'import secrets; print(secrets.token_hex(24))')}"
 
 for port in "$API_PORT" "$WEB_PORT"; do
   if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then

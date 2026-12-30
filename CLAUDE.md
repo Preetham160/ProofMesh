@@ -7,6 +7,7 @@ that proves what it does. Hackathon theme: "search engine for agents". Deadline:
 ## Commands
 - `make setup` install · `make dev` run API (8100) and web (3000) · `make check` everything
 - `make seed` index demo pages · `make bench` engine benchmark (dev corpus)
+- `make bench-external` third-party holdout · `scripts/mcp-server.sh` MCP server (stdio)
 - `make test` backend · `make lint` web lint and types · `make build` · `make smoke` (after build)
 - Port 8000 is taken on this machine.
 
@@ -24,6 +25,7 @@ that proves what it does. Hackathon theme: "search engine for agents". Deadline:
   clean content wrongly blocked.
 - No invented results. A recorded trace is never presented as a fresh run.
 - **Do not read `corpus/holdout/`** until the user says the defences are frozen.
+- Never tune the screen against external holdout results, and do not read `data/external/`.
 
 ## Safety
 - Page content is untrusted data, including titles and headings. Render it as text only.

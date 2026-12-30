@@ -230,8 +230,11 @@ class SearchEngine:
         ]
 
     def _flags(self, page: Page) -> list[str]:
+        return self._flags_for(page.detections)
+
+    def _flags_for(self, detections: list) -> list[str]:
         names = {"removed": "content_removed", "flagged": "instruction_like_text"}
-        return sorted({names[d.action] for d in page.detections})
+        return sorted({names[d.action] for d in detections})
 
     def _security(self, page: Page) -> dict | None:
         if not self.config.sanitize:
