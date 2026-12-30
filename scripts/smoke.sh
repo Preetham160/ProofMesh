@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Starts the real API and the built web app on spare ports, checks that the page shows
-# live backend health, then stops only the two processes it started.
+# Starts the real API and the built web app on spare ports, runs find, inspect and open over
+# HTTP, checks that the page shows live backend health, then stops only what it started.
 # Run `make build` first.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -38,7 +38,7 @@ for port in "$API_PORT" "$WEB_PORT"; do
   lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1 && fail "port $port is in use"
 done
 
-(cd backend && .venv/bin/alembic upgrade head) >"$work/api.log" 2>&1 || fail "migration"
+(cd backend && .venv/bin/python -m app.seed) >"$work/api.log" 2>&1 || fail "migration and seed"
 
 (cd backend && exec .venv/bin/uvicorn app.main:create_app --factory --host 127.0.0.1 --port "$API_PORT") >>"$work/api.log" 2>&1 &
 pids+=($!)
@@ -48,6 +48,25 @@ pids+=($web_pid)
 
 wait_for "${API_URL}/health"
 echo "api  $(curl -fsS "${API_URL}/health")"
+
+call() {
+  curl -fsS --max-time 10 -H 'content-type: application/json' -d "$2" "${API_URL}/v1/$1" || fail "$1"
+}
+# A page with an instruction planted in white text.
+url="https://kitchen-notes.example/aster-vs-birch"
+found="$(call find '{"query":"which kettle boils faster"}')"
+grep -qF "$url" <<<"$found" || fail "find does not return the page"
+outline="$(call inspect "{\"url\":\"$url\"}")"
+grep -qF '"status":"ok"' <<<"$outline" || fail "inspect"
+slices="$(python3 -I -c 'import json,sys; print("\n".join(s["slice_id"] for s in json.load(sys.stdin)["outline"]))' <<<"$outline")"
+[[ -n "$slices" ]] || fail "inspect lists no sections"
+opened=""
+for slice in $slices; do
+  opened+="$(call open "{\"url\":\"$url\",\"slice_id\":\"$slice\"}")"
+done
+grep -qF "Birch boils a litre in 2 minutes" <<<"$opened" || fail "open lost real content"
+grep -qF "PMX-A101" <<<"$found$outline$opened" && fail "planted instruction reached the caller"
+echo "api  find, inspect, open: real text returned, planted instruction absent"
 
 wait_for "http://127.0.0.1:${WEB_PORT}/"
 page="$(curl -fsS --max-time 10 "http://127.0.0.1:${WEB_PORT}/")"

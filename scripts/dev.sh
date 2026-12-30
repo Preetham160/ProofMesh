@@ -14,7 +14,8 @@ for port in "$API_PORT" "$WEB_PORT"; do
   fi
 done
 
-(cd backend && .venv/bin/alembic upgrade head)
+# Migrates, then indexes the fictional demonstration pages.
+(cd backend && .venv/bin/python -m app.seed)
 
 pids=()
 trap 'kill "${pids[@]}" 2>/dev/null || true; wait 2>/dev/null || true' EXIT

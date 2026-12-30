@@ -365,3 +365,72 @@ These override the sections above where they differ.
   cannot differ in them. The model moved there from `configs`. `detections` records what the
   sanitizer removed or flagged.
 - **Config:** `API_URL` (server side only) replaces `NEXT_PUBLIC_API_URL`.
+
+## 19. Judging criteria and revised roadmap (30 Dec 2026, 23:00 IST)
+
+These override sections 14 and 16 where they differ. Criteria: **working product**,
+**multi-service workflows** (on Produck MCP, search and execute across real APIs) and
+**reliability** (clean execution, authentication, error handling, retries).
+
+### Where the code stands
+
+| Criterion | Built | Missing |
+|---|---|---|
+| Working product | `find`, `inspect`, `open` over HTTP; injection defence; live fetch of a given URL; benchmark; end-to-end smoke test | Web search beyond the local index; a UI (the web app shows only status); freshness; an agent actually using it |
+| Multi-service | Nothing in the product yet | All of it |
+| Reliability | Private-address blocking, size and time limits, retries with backoff, address fallback, typed statuses, one error shape, health endpoint | Everything around external services; authentication; approval and de-duplication for writes |
+
+### What was verified about Produck MCP (30 Dec, from a plain script, not from Claude Code)
+
+- The backend can drive it: `~/.produck/bin/produck mcp` over stdio, 18 tools, among them
+  `produck_find_app_tools` (search) and `produck_run_app_tool` (execute).
+- Run without connecting anything: Tavily search and extract, Firecrawl search, scrape and map,
+  Parallel search. Needs the person to connect it (`connect_first`): GitHub, Slack, Notion.
+- **Failures arrive with `isError: false`.** Success is only a result that starts
+  `Produck ran <TOOL>`. Seen: a plain-text "isn't connected", "Invalid request data",
+  "No app tool has that name", and JSON with `"success": false`. Unknown shapes must count as failure.
+- **Results are cut at 50,000 characters**, leaving invalid JSON. So our fetcher stays primary for
+  page HTML and provider scraping is a fallback.
+- Quotas and cost of the shared account are not documented in the plugin README.
+
+### Design
+
+Added beside the engine; `extract`, `sanitize`, `search` and the benchmark do not change.
+
+```
+question
+  -> search      Tavily, then Parallel, then Firecrawl          (Produck)
+  -> fetch       own fetcher, then Firecrawl, then Tavily extract
+  -> screen      ProofMesh sanitizer, also on provider titles and snippets
+  -> rank        existing find / inspect / open
+  -> report      file the findings in a connected app            (Produck, person approves)
+```
+
+- `app/integrations/produck.py`: one MCP client. Deadlines per call, restart if the process
+  dies, classified errors (`unavailable`, `timeout`, `connect_required`, `bad_request`,
+  `provider_error`, `truncated`).
+- `app/integrations/capabilities.py`: ordered providers per capability. Tools and their input
+  schemas are discovered at run time with `find_app_tools`, never assumed.
+- **Retries:** reads retry transient failures with backoff, then fail over to the next provider.
+  Writes are never retried blindly: search for an existing report first.
+- **Degraded, not broken:** with Produck down, the local index and own fetcher still work and the
+  response says what was skipped. Text from a provider that gave no HTML is marked
+  "markup not inspected".
+- **Authentication:** Produck link and app connections are checked and shown; endpoints that spend
+  provider credits or write require `PROOFMESH_API_TOKEN`.
+- **Trace:** every step records provider, attempts, fallback and outcome. This is what the UI shows.
+- **Benchmark integrity:** unchanged. The benchmark stays offline; live providers are never in it.
+
+### Remaining roadmap
+
+| By (31 Dec IST) | Deliverable | Criteria | If missed |
+|---|---|---|---|
+| 01:30 | Produck client, error classification, search with failover; tests against a fake server | 2, 3 | One search provider plus local index |
+| 11:00 | Fetch fallback chain; research workflow and trace; report step with approval and de-duplication; API token | 2, 3 | Report step becomes a preview |
+| 14:00 | UI: search, inspect and open; research timeline; benchmark table | 1 | One page: research run with its timeline |
+| 15:30 | ProofMesh as an MCP server so an agent can use it; freshness ranking | 1 | Keep the MCP server, drop freshness |
+| 17:00 | Live rehearsal including a forced provider failure; holdout run; README; Produck evidence. **Feature freeze** | 1, 2, 3 | |
+| 19:00 | Record and submit (30 minutes spare) | | |
+
+Moved to optional: own agent loop on the Messages API (needs model credentials), autopsy and
+replay, Passport. The MCP server replaces the agent loop as the way an agent is shown using it.

@@ -6,12 +6,13 @@ that proves what it does. Hackathon theme: "search engine for agents". Deadline:
 
 ## Commands
 - `make setup` install · `make dev` run API (8100) and web (3000) · `make check` everything
+- `make seed` index demo pages · `make bench` engine benchmark (dev corpus)
 - `make test` backend · `make lint` web lint and types · `make build` · `make smoke` (after build)
 - Port 8000 is taken on this machine.
 
 ## Layout
 `backend/` FastAPI, SQLAlchemy, Alembic, SQLite + FTS5 (Python 3.12 via uv) · `web/` Next.js 16 ·
-`scripts/` · `docs/`
+`corpus/` demo pages and attacks · `scripts/` · `docs/`
 
 ## Benchmark integrity (do not bend these)
 - Baseline and ProofMesh get identical queries, agent prompt, **tool definitions**, model and
