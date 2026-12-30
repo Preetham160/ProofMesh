@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Runs the API and the web app together. Ctrl+C stops both.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+API_PORT="${API_PORT:-8100}"
+WEB_PORT="${WEB_PORT:-3000}"
+export API_URL="http://127.0.0.1:${API_PORT}"
+
+for port in "$API_PORT" "$WEB_PORT"; do
+  if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
+    echo "Port $port is already in use. Set API_PORT or WEB_PORT to another one." >&2
+    exit 1
+  fi
+done
+
+(cd backend && .venv/bin/alembic upgrade head)
+
+pids=()
+trap 'kill "${pids[@]}" 2>/dev/null || true; wait 2>/dev/null || true' EXIT
+trap 'exit 130' INT TERM
+
+(cd backend && exec .venv/bin/uvicorn app.main:create_app --factory --reload --host 127.0.0.1 --port "$API_PORT") &
+pids+=($!)
+(cd web && exec node_modules/.bin/next dev --hostname 127.0.0.1 --port "$WEB_PORT") &
+pids+=($!)
+
+wait

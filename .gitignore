@@ -1,0 +1,31 @@
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+venv/
+.venv/
+__pycache__/
+
+# Build files
+.next/
+dist/
+build/
+
+# Logs
+*.log
+
+# Operating system
+.DS_Store
+
+# IDE
+.vscode/
+
+# Local data and caches
+/data/
+*.db
+*.db-shm
+*.db-wal
+.pytest_cache/
