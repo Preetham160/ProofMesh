@@ -143,13 +143,27 @@ written yet ([`corpus/README.md`](corpus/README.md)).
 - **Visible instructions phrased as ordinary requests.** See the holdout above.
 - Text hidden by external stylesheets or by scripts.
 - Hidden text in a page read as text only (the Tavily fallback). Such pages are labelled.
-- Hidden text inside live `find` snippets. A snippet is the search provider's own text, with no
-  markup, so only the wording and invisible-character rules apply to it.
+- Hidden text inside live search snippets (below).
 - Quoted or code-block instructions are delivered, with a warning.
 
 It can also remove real text: content collapsed until a click, white text whose dark
 background comes from an external stylesheet, and sentences in articles about AI that read
-like orders to one. Treat everything ProofMesh returns as untrusted.
+like orders to one.
+
+**ProofMesh is not complete prompt-injection protection.** Treat everything it returns as
+untrusted.
+
+### Search snippets are not page reads
+
+| Text a caller gets | Where it comes from | Screening applied |
+|---|---|---|
+| `inspect` and `open` | The page, read by ProofMesh | Markup, invisible-character and wording rules |
+| `find` on the local index | The screened page | The same |
+| `find` on the live web: title and snippet | The search provider's own text | Invisible-character and wording rules **only** |
+
+A live snippet has no markup, so text that the page hides can arrive in it, even after the same
+page has been inspected. A page read as text only (the Tavily fallback) is limited in the same
+way, and is labelled. The benchmarks do not measure live snippets.
 
 ## Verify it
 

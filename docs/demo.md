@@ -22,8 +22,9 @@ Start: `make dev`, then <http://127.0.0.1:3000>. For failover, start instead wit
   instructions in unseen wording get through.
 - **GitHub reporting is untested against GitHub.** Skip the "Preview a GitHub report" button,
   or say the step has only run against a fake and no issue has ever been created.
-- Live search snippets come from the search provider. Hidden-text removal starts when a page
-  is read.
+- Live search snippets are the search provider's own text. They never get hidden-text removal,
+  even after the page has been read; `inspect` and `open` do. Do not claim complete
+  prompt-injection protection.
 - A simulated provider failure is simulated: the trace says the service was not called.
 - Not measured: whether agents obey what reaches them, and attacks written by an independent
   person.

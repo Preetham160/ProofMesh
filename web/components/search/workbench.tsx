@@ -350,13 +350,17 @@ export function Workbench() {
                   screening.detections.length ? (
                     <Badge tone="bad">{screening.detections.length} finding(s)</Badge>
                   ) : (
-                    <Badge tone="good">no findings</Badge>
+                    <Badge>no findings</Badge>
                   )
                 }
               >
                 <p className="text-sm">
                   An ordinary extractor would pass on {screening.chars_ordinary} characters.
                   ProofMesh passes on {screening.chars_screened}.
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  A heuristic screen, not complete protection against prompt injection. No
+                  findings does not mean the page is safe.
                 </p>
                 {!screening.markup_inspected && (
                   <Notice>This page arrived as text only, so hidden markup was not checked.</Notice>
@@ -381,7 +385,7 @@ export function Workbench() {
                     </ul>
                     <p className="text-xs text-muted-foreground">
                       Shown to you only. Removed text is left out of what inspect and open give an
-                      agent. A heuristic screen can miss new phrasings.
+                      agent.
                     </p>
                     <Button
                       variant="outline"
