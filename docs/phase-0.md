@@ -442,3 +442,13 @@ replay, Passport. The MCP server replaces the agent loop as the way an agent is 
 - An external holdout from BIPIA was added beside the person-written one, which is still empty.
 - The demonstration agent is a headless Claude Code process over MCP, so no API key is needed.
 - The report step files GitHub issues only. It has not run against GitHub.
+
+## 21. Phase 4 amendments (31 Dec 2026, about 01:30 IST)
+
+- `--scope index` is offline: `inspect` and `open` no longer fetch. It serves whatever is stored,
+  which includes pages read earlier, not only demonstration pages.
+- One operation has a 48 s budget (section 19 had 60 s with no per-call shortening).
+- Over MCP, outlines and sections arrive in parts. HTTP and the web app are unchanged.
+- Citations of the built-in agent are checked against what `open` returned. This is not claim
+  checking, which is still not done.
+- The screen, slicer, extractor and benchmark code are unchanged (rules `bbcef354`).

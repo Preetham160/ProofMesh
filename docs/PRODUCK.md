@@ -63,6 +63,25 @@ with `PROOFMESH_FAIL_PROVIDERS` are recorded as not called.
 
 - Network workflow search for this phase: no services returned, so it was planned without one.
 
+## Phase 4 (31 Dec 2026, about 01:20 to 01:45 IST)
+
+The status page no longer counts a service skipped for lack of time as a failed attempt.
+
+- Saved workflows: searched; the four are about simulation projects and none fits.
+- Network search: one service query returned no services, so it was planned without one.
+- One live-web rehearsal through the MCP server (web scope), query "What's new in Python 3.14":
+
+| Call | Result |
+|---|---|
+| `TAVILY_SEARCH` (find) | succeeded, 2.6 s |
+| `FIRECRAWL_SCRAPE` (inspect) | cut off by Produck's size limit, 3.3 s |
+| ProofMesh's own fetcher, not a Produck call | succeeded, 0.8 s |
+| `open` | served from the local copy, no external call |
+
+  Credits spent are not reported by Produck, so they are unknown. The largest section was 2,976
+  characters and the page had 16 sections, so neither size limit was exercised live.
+- Automated tests use a fake Produck or none. They are not integration tests of Produck.
+
 ## Why Produck refused to save the Phase 2 procedure
 
 Investigated 31 Dec, read-only, printing no captured values.

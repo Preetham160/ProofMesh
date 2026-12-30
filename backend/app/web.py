@@ -14,14 +14,18 @@ from html import escape
 
 from app.engine.extract import extract
 from app.engine.fetch import FetchError, Resolver, checked_target, fetch_page, system_resolver
-from app.integrations.produck import Produck, ServiceError
+from app.integrations.produck import CALL_TIMEOUT_SECONDS, Produck, ServiceError
 from app.trace import Trace
 
 SEARCH_ORDER = ("tavily", "parallel", "firecrawl")
 FETCH_ORDER = ("firecrawl", "direct", "tavily")
 MAX_ATTEMPTS = 2
 BACKOFF_SECONDS = 0.5
-BUDGET_SECONDS = 60.0  # after this, no further service is tried
+# One operation, every service included. MCP clients commonly give up after 60 s.
+BUDGET_SECONDS = 48.0
+MIN_CALL_SECONDS = 3.0  # less than this is not worth starting
+# Our own fetcher cannot be interrupted: its 15 s limit plus one last 6 s read.
+DIRECT_SECONDS = 21.0
 MAX_PAGE_CHARS = 2_000_000
 
 
@@ -129,7 +133,7 @@ def refuse_for_status(status: int) -> None:
     if status in (403, 451):
         raise FetchError("blocked", f"The site refused the request (HTTP {status}).")
     if status in (404, 410):
-        raise FetchError("error", f"The site answered HTTP {status}.")
+        raise FetchError("error", f"The site answered HTTP {status}.", retryable=False)
     if status >= 400:
         raise ServiceError("provider_error", f"The site answered HTTP {status}.")
 
@@ -145,6 +149,8 @@ class Web:
         direct: Callable[[str], str] = fetch_page,
         resolve: Resolver = system_resolver,
         sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
+        deadline: float | None = None,
     ):
         self.produck = produck
         self.trace = trace
@@ -154,7 +160,9 @@ class Web:
         self.direct = direct
         self.resolve = resolve
         self.sleep = sleep
-        self.deadline = time.monotonic() + BUDGET_SECONDS
+        self.clock = clock
+        self.deadline = deadline if deadline is not None else clock() + BUDGET_SECONDS
+        self.call_timeout = getattr(produck, "timeout", CALL_TIMEOUT_SECONDS)
 
     def search(self, query: str, limit: int, after: str | None = None) -> list[Hit]:
         answered = False
@@ -182,8 +190,10 @@ class Web:
             self.trace.step("fetch", "address check", "local", error.status, detail=error.message)
             raise
         reasons = []
-        for provider in self.fetch_order:
+        for index, provider in enumerate(self.fetch_order):
             via = "direct" if provider == "direct" else "produck"
+            # Time kept back so our own fetcher, if still to come, can always be tried.
+            reserve = DIRECT_SECONDS if "direct" in self.fetch_order[index + 1 :] else 0.0
             service, reader = {
                 "firecrawl": ("FIRECRAWL_SCRAPE", self._firecrawl),
                 "direct": ("own fetcher", self._direct),
@@ -195,27 +205,32 @@ class Web:
                     lambda reader=reader: reader(url),
                     lambda page: {"chars": len(page.html),
                                   "markup_inspected": page.markup_inspected},
+                    reserve=reserve,
                 )  # fmt: skip
             except ServiceError as error:
                 reasons.append(f"{provider}: {error.kind}")
         raise FetchError("error", f"No service could read the page ({', '.join(reasons)}).")
 
-    def _attempt(self, step, provider, via, service, call, describe):
+    def _attempt(self, step, provider, via, service, call, describe, reserve=0.0):
         if provider in self.forced_failures:
             self.trace.step(
                 step, provider, via, "forced_failure", service=service,
                 detail="Simulated by PROOFMESH_FAIL_PROVIDERS. The service was not called.",
             )  # fmt: skip
             raise ServiceError("forced_failure", "Simulated failure.")
-        if time.monotonic() > self.deadline:
-            self.trace.step(
-                step, provider, via, "budget_exhausted", service=service,
-                detail="Out of time. The service was not called.",
-            )  # fmt: skip
-            raise ServiceError("budget_exhausted", "Out of time.")
         # The own fetcher already retries inside itself.
         attempts = 1 if via == "direct" else MAX_ATTEMPTS
+        needed = DIRECT_SECONDS if via == "direct" else MIN_CALL_SECONDS
         for attempt in range(1, attempts + 1):
+            remaining = self.deadline - self.clock() - reserve
+            if remaining < needed:
+                self.trace.step(
+                    step, provider, via, "budget_exhausted", service=service,
+                    attempt=attempt, detail="Out of time. The service was not called.",
+                )  # fmt: skip
+                raise ServiceError("budget_exhausted", "Out of time.")
+            if via == "produck":
+                self.produck.timeout = min(self.call_timeout, remaining)
             started = time.monotonic()
             try:
                 value = call()

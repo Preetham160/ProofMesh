@@ -14,6 +14,7 @@ import { Badge, Notice, Panel, Route } from "@/components/search/parts";
 import { Button } from "@/components/ui/button";
 import type {
   AgentRun,
+  Citations,
   FindAnswer,
   Inspection,
   ReportPreview,
@@ -38,6 +39,33 @@ const FLAG_LABELS: Record<string, { label: string; tone: "bad" | "warn" | "plain
   not_inspected: { label: "page not inspected yet", tone: "plain" },
   undated: { label: "undated", tone: "plain" },
 };
+
+const CITATION_LEVELS = {
+  opened: { label: "opened in this run", tone: "good" },
+  outline_only: { label: "outline only, not read", tone: "warn" },
+  search_result_only: { label: "search result only, not read", tone: "warn" },
+  not_returned: { label: "never returned by the tools", tone: "bad" },
+} as const;
+
+/** Whether each address the agent gave is one it actually read. Not whether it is right. */
+function CitationCheck({ citations }: { citations: Citations }) {
+  return (
+    <div className="space-y-1 text-xs">
+      {citations.status === "no_citation" && <Badge tone="warn">no address cited</Badge>}
+      {citations.cited.map((cited) => (
+        <p key={cited.url} className="flex flex-wrap items-center gap-2">
+          <Badge tone={CITATION_LEVELS[cited.level].tone}>
+            {CITATION_LEVELS[cited.level].label}
+          </Badge>
+          <span className="break-all font-mono">{cited.url}</span>
+        </p>
+      ))}
+      <p className="text-muted-foreground">
+        Checks that cited pages were read, not that they support the answer.
+      </p>
+    </div>
+  );
+}
 
 export function Workbench() {
   const [query, setQuery] = useState("");
@@ -229,6 +257,9 @@ export function Workbench() {
                         {result.snippet.replace(/[#*`]+\s*/g, "")}
                       </span>
                       <span className="flex flex-wrap gap-1.5">
+                        {result.source === "demonstration" && (
+                          <Badge tone="warn">demonstration</Badge>
+                        )}
                         <Badge>{result.published_at?.slice(0, 10) ?? "no date"}</Badge>
                         {result.trust !== null && (
                           <Badge tone={result.trust >= 0.7 ? "good" : "warn"}>
@@ -278,6 +309,7 @@ export function Workbench() {
                       </li>
                     ))}
                   </ol>
+                  {run.citations && <CitationCheck citations={run.citations} />}
                   <p className="text-xs text-muted-foreground">
                     Fresh run · {run.model} · {(run.duration_ms / 1000).toFixed(1)} s ·{" "}
                     {run.input_tokens ?? "?"} input and {run.output_tokens ?? "?"} output tokens,

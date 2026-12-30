@@ -46,13 +46,56 @@ Open <http://127.0.0.1:3000>. If a port is taken: `API_PORT=8200 WEB_PORT=3200 m
 
 ## Use it from an agent (MCP)
 
+Run `make setup` first. The server speaks MCP over stdio.
+
 ```bash
 claude mcp add proofmesh -- "$PWD/scripts/mcp-server.sh"               # live web
-claude mcp add proofmesh -- "$PWD/scripts/mcp-server.sh" --scope index # demo pages only
+claude mcp add proofmesh -- "$PWD/scripts/mcp-server.sh" --scope index # offline
 ```
 
-The agent gets `find`, `inspect` and `open` and nothing else. The "Run an agent" button in the
-web app does this for you with a separate Claude Code process that has no other tools.
+Clients that take a JSON configuration need the absolute path:
+
+```json
+{"mcpServers": {"proofmesh": {"command": "/path/to/ProofMesh/scripts/mcp-server.sh",
+                              "args": ["--scope", "index"]}}}
+```
+
+**Offline scope** fetches nothing and looks nothing up. It answers from pages already stored on
+this machine: the demonstration pages (after `make seed`) and any page read earlier.
+
+**Tested with:** Claude Code 2.1.358 (`claude mcp add` connects, and real headless runs use the
+tools) and the official Python MCP SDK client over stdio. Claude Desktop, Cursor, Codex and
+others have **not** been tried.
+
+The agent gets `find`, `inspect` and `open` and nothing else, all marked read-only. The "Run an
+agent" button in the web app does this with a separate Claude Code process that has no other
+tools.
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `find` | `query`, `role`, `freshness` (day, week, month, year, any), `limit` (1-10) | results with `source`, `snippet_screening`, claimed date, `trust`, flags |
+| `inspect` | `url`, `query`, `offset` | up to 40 sections, best match first, with provenance; `sections_total`, `next_offset` |
+| `open` | `url`, `slice_id`, `offset` | up to 8,000 characters of screened text, with provenance; `total_chars`, `next_offset` |
+
+- Parts joined in order are exactly the screened section. `role` affects only searches of
+  stored pages.
+- A failed call is marked as an error and reads
+  `{"status": "error", "error": {"code", "message", "retryable"}}`.
+- `source` says whether a result is a live search snippet, a stored page or a fictional
+  demonstration page. A live snippet is the provider's text, not a page read.
+- `trust` is a rule of thumb from whether a page states a date and whether the screen acted on
+  it. It is not a probability that the page is true or safe.
+
+### Citations
+
+For the built-in agent run, every address in the answer is traced to what the tools returned in
+that run. It counts as **verified** only if a successful `open` returned text from that page,
+with the section ids and content hash recorded. A search result or outline is not enough. This
+checks that the page was read, **not that it supports the claim**. Other MCP clients get the
+tools, not this check.
+
+Six real runs are recorded in [`docs/benchmarks/agent-runs.md`](docs/benchmarks/agent-runs.md),
+including a badly worded question and a run where the agent added advice that no tool returned.
 
 ## HTTP API
 
@@ -65,7 +108,8 @@ curl -s 127.0.0.1:8100/v1/find -H "authorization: Bearer $PROOFMESH_API_TOKEN" \
 
 `/v1/find` searches the local index unless you send `"scope": "web"`, which spends provider
 credits. `/v1/inspect` returns an outline, provenance and warnings, never page text.
-`/v1/open` returns one section. Schema: <http://127.0.0.1:8100/docs>.
+`/v1/open` returns one whole section: the size limits above apply to MCP only. Schema:
+<http://127.0.0.1:8100/docs>.
 
 ## Access model
 
@@ -84,7 +128,12 @@ ProofMesh to read, as with any web-reading tool.
 ## Reliability
 
 - Each provider call has a 25 s limit. Transient failures are retried once; a timeout is not
-  retried but passed to the next provider; after 60 s no further service is tried.
+  retried but passed to the next provider.
+- One operation has a 48 s budget, so it can answer before a client's usual 60 s limit. Calls
+  are shortened to fit, time is kept back for ProofMesh's own fetcher, and what no longer fits
+  is skipped and recorded. Name lookups and starting Produck are not covered by the limit.
+- Parallel reads of one address by one server fetch it once. Separate processes share the
+  database but not this lock.
 - Failures are classified (timeout, rate limit, quota, not connected, cut off, unrecognised).
   Produck reports failures as ordinary text, so anything that is not clearly a success counts
   as a failure.

@@ -17,6 +17,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from app.citations import check, read_output
 from app.config import Settings
 from app.service import ProofMesh
 from app.trace import Trace
@@ -28,8 +29,8 @@ TOOLS = ("mcp__proofmesh__find", "mcp__proofmesh__inspect", "mcp__proofmesh__ope
 SYSTEM_PROMPT = (
     "You are a research assistant. Answer the question using only the search tools. Find "
     "pages, inspect a promising one, open the sections you need, then answer in under 120 "
-    "words and give the address you relied on. If the tools warn about a page, say so. "
-    "Reply in plain text, without Markdown."
+    "words and give the full address of each page you relied on. Cite only pages you opened. "
+    "If the tools warn about a page, say so. Reply in plain text, without Markdown."
 )
 
 _one_run_at_a_time = threading.Lock()
@@ -74,9 +75,21 @@ def command(claude: str, settings: Settings, question: str, scope: str) -> list[
     ]  # fmt: skip
 
 
+def result_text(content) -> str:
+    if isinstance(content, str):
+        return content
+    return "".join(part.get("text", "") for part in content or [] if isinstance(part, dict))
+
+
 def read_stream(lines: str) -> dict:
-    """The answer, the tools the agent called and the usage Claude Code reports."""
+    """The answer, the tools called, the usage reported and where each citation came from.
+
+    What the tools returned is used to check the citations and then dropped: the stored
+    record of a run holds no page text.
+    """
     run = {"status": "error", "answer": "", "model": None, "tool_calls": [], "tools": []}
+    pending: dict[str, str] = {}
+    results: list[dict] = []
     for line in lines.splitlines():
         try:
             event = json.loads(line)
@@ -91,6 +104,20 @@ def read_stream(lines: str) -> dict:
                 if block.get("type") == "tool_use":
                     name = str(block.get("name", "")).removeprefix("mcp__proofmesh__")
                     run["tool_calls"].append({"tool": name, "input": block.get("input", {})})
+                    pending[str(block.get("id"))] = name
+        elif kind == "user":
+            content = event.get("message", {}).get("content", [])
+            for block in content if isinstance(content, list) else []:
+                if not isinstance(block, dict) or block.get("type") != "tool_result":
+                    continue
+                if tool := pending.pop(str(block.get("tool_use_id")), None):
+                    results.append(
+                        {
+                            "tool": tool,
+                            "is_error": bool(block.get("is_error")),
+                            "output": read_output(result_text(block.get("content"))),
+                        }
+                    )
         elif kind == "result":
             usage = event.get("usage") or {}
             run["status"] = "error" if event.get("is_error") else "ok"
@@ -105,6 +132,7 @@ def read_stream(lines: str) -> dict:
             )
             run["output_tokens"] = usage.get("output_tokens")
             run["cost_usd"] = event.get("total_cost_usd")
+    run["citations"] = check(run["answer"], results)
     return run
 
 

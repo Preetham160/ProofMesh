@@ -21,10 +21,12 @@ Resolver = Callable[[str, int], list[str]]
 
 
 class FetchError(Exception):
-    def __init__(self, status: str, message: str):
+    def __init__(self, status: str, message: str, retryable: bool | None = None):
         super().__init__(message)
-        self.status = status  # blocked, login_required or error
+        self.status = status  # blocked, login_required, not_indexed or error
         self.message = message
+        # Whether the same request could succeed later. A refusal will not change.
+        self.retryable = status == "error" if retryable is None else retryable
 
 
 def system_resolver(host: str, port: int) -> list[str]:

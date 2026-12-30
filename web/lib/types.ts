@@ -21,6 +21,7 @@ export type SearchResult = {
   trust: number | null;
   why: string[];
   flags: string[];
+  source?: "live_search" | "stored_page" | "demonstration";
   provider?: string;
   score?: number;
 };
@@ -81,6 +82,18 @@ export type AgentRun = {
   output_tokens?: number;
   cost_usd?: number;
   duration_ms: number;
+  citations?: Citations;
+};
+
+/** Each address in the answer, traced to what the tools returned during that run. */
+export type Citations = {
+  status: "verified" | "unverified" | "no_citation";
+  cited: {
+    url: string;
+    level: "opened" | "outline_only" | "search_result_only" | "not_returned";
+    sections: { slice_id: string; content_hash: string | null; chars: number }[];
+  }[];
+  claims_checked: false;
 };
 
 export type ReportPreview = {

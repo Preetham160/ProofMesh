@@ -223,8 +223,8 @@ class SearchEngine:
         clean = not page.detections
         score = 0.5 + (0.2 if dated else 0.0) + (0.2 if clean else -0.3)
         return round(score, 2), [
-            "states a date" if dated else "states no date",
-            "no hidden or instruction-like passages"
+            "states a date (not checked)" if dated else "states no date",
+            "the screen found nothing to remove or flag; it misses visible instructions"
             if clean
             else f"{len(page.detections)} hidden or instruction-like passage(s) found",
         ]
