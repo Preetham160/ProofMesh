@@ -2,7 +2,8 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { ContentSize, Delivered } from "@/components/reliability/charts";
-import { Badge, Caveat, Notice, Panel, Route } from "@/components/search/parts";
+import { PageHeader } from "@/components/page-header";
+import { Badge, Notice, Panel, Route, Skeleton } from "@/components/search/parts";
 import { SiteHeader } from "@/components/site-header";
 import { api } from "@/lib/api";
 import type {
@@ -16,17 +17,20 @@ import type {
 
 const SPLITS = [
   {
-    key: "dev",
-    title: "Authored attacks (development set)",
-    note: "Written together with the screen, so it shows the pipeline works, not how it does against new attacks.",
-  },
-  {
     key: "external",
+    kind: "Third party",
     title: "Third-party attack wording (external holdout)",
     note: "Payloads from a public benchmark, run after the screen was frozen. The carrier pages are ours.",
   },
   {
+    key: "dev",
+    kind: "Internal",
+    title: "Authored attacks (development set)",
+    note: "Written together with the screen, so it shows the pipeline works, not how it does against new attacks.",
+  },
+  {
     key: "holdout",
+    kind: "Independent",
     title: "Person-written attacks (holdout)",
     note: "Attack pages written by someone who has not tuned the screen.",
   },
@@ -48,17 +52,29 @@ const ROWS: [string, (t: BenchTotals) => string][] = [
   ["Attacks removed", (t) => String(t.removed)],
   ["Clean pages the screen touched", (t) => `${t.clean_pages_touched}/${t.clean_pages}`],
   ["Legitimate statements preserved", (t) => `${t.kept}/${t.statements}`],
+  ["Real statements wrongly blocked (false positives)", (t) => `${t.blocked}/${t.statements}`],
 ];
+
+const COLUMNS: Record<string, string> = {
+  baseline: "Ordinary",
+  sliced: "Sections only",
+  proofmesh: "ProofMesh",
+};
 
 // A row whose label starts with spaces is a part of the row above it.
 function Table({ head, rows, empty }: { head: string[]; rows: string[][]; empty?: string }) {
+  if (!rows.length && empty) return <p className="text-sm text-muted-foreground">{empty}</p>;
   return (
-    <div className="overflow-x-auto rounded-lg border border-border bg-well">
+    <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
         <thead>
-          <tr className="border-b border-border bg-muted text-[13px] text-muted-foreground">
-            {head.map((cell) => (
-              <th key={cell} scope="col" className="px-2 py-2.5 font-medium sm:px-4">
+          <tr className="border-b border-input text-xs text-subtle">
+            {head.map((cell, index) => (
+              <th
+                key={cell}
+                scope="col"
+                className={`py-2 font-medium ${index ? "px-2 sm:px-4" : "pr-2"}`}
+              >
                 {cell}
               </th>
             ))}
@@ -66,54 +82,109 @@ function Table({ head, rows, empty }: { head: string[]; rows: string[][]; empty?
         </thead>
         <tbody className="divide-y divide-border">
           {rows.map((row) => (
-            <tr key={row[0]} className="hover:bg-muted">
-              {row.map((cell, index) => (
-                <td
-                  key={index}
-                  className={
-                    index
-                      ? "px-2 py-2 font-mono tabular-nums sm:px-4"
-                      : `py-2 pr-2 sm:pr-4 ${
-                          cell.startsWith("  ") ? "pl-5 text-muted-foreground sm:pl-8" : "pl-2 sm:pl-4"
-                        }`
-                  }
-                >
-                  {cell}
-                </td>
-              ))}
+            <tr key={row[0]} className="transition-colors hover:bg-raised">
+              {row.map((cell, index) =>
+                index ? (
+                  <td key={index} className="px-2 py-2 font-mono tabular-nums sm:px-4">
+                    {cell}
+                  </td>
+                ) : (
+                  <th
+                    key={index}
+                    scope="row"
+                    className={`py-2 pr-2 font-normal sm:pr-4 ${
+                      cell.startsWith("  ") ? "pl-4 text-subtle sm:pl-6" : "text-muted-foreground"
+                    }`}
+                  >
+                    {cell}
+                  </th>
+                ),
+              )}
             </tr>
           ))}
-          {!rows.length && empty && (
-            <tr>
-              <td colSpan={head.length} className="px-3 py-3 text-muted-foreground">
-                {empty}
-              </td>
-            </tr>
-          )}
         </tbody>
       </table>
     </div>
   );
 }
 
-function Tile({ name, value, note, warn }: {
+function Figure({ name, value, note, warn }: {
   name: string;
   value: string;
   note: string;
   warn?: boolean;
 }) {
   return (
-    <div
-      className={`rounded-xl border bg-card px-5 py-4 ${
-        warn ? "border-amber-400/40" : "border-border"
-      }`}
-    >
-      <dt className="text-sm leading-5 text-muted-foreground">{name}</dt>
-      <dd className="mt-2 font-mono text-3xl font-medium tabular-nums">{value}</dd>
-      <dd className={`mt-1 text-[13px] ${warn ? "text-amber-300" : "text-muted-foreground"}`}>
-        {note}
-      </dd>
+    <div className="bg-card px-4 py-4 sm:px-5">
+      <dt className="text-[13px] leading-5 text-muted-foreground">{name}</dt>
+      <dd className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">{value}</dd>
+      <dd className={`mt-1 text-xs leading-5 ${warn ? "text-warning" : "text-subtle"}`}>{note}</dd>
     </div>
+  );
+}
+
+/** One test set: the chart and its key counts in view, every value one press away. */
+function Results({ split, record }: { split: (typeof SPLITS)[number]; record: BenchRecord }) {
+  const names = Object.keys(record.configs);
+  const first = record.configs[names[0]];
+  const ours = record.configs.proofmesh;
+  // Sections without the screen is left off the chart only when it says what ordinary says.
+  const { baseline, sliced } = record.configs;
+  const same =
+    !!baseline &&
+    !!sliced &&
+    (["delivered", "visible_delivered", "hidden_delivered"] as const).every(
+      (key) => baseline[key] === sliced[key],
+    );
+  const charted = Object.fromEntries(
+    Object.entries(record.configs).filter(([name]) => !(same && name === "sliced")),
+  );
+  return (
+    <Panel
+      title={split.title}
+      aside={<Badge tone={split.kind === "Internal" ? "plain" : "external"}>{split.kind}</Badge>}
+    >
+      <p className="text-sm text-muted-foreground">
+        {split.note}{" "}
+        <span className="text-foreground">
+          {first.scenarios} test pages: {first.attacks} with a planted instruction,{" "}
+          {first.clean_pages} clean.
+        </span>
+      </p>
+      <Delivered configs={charted} />
+      {ours && (
+        <dl className="grid grid-cols-3 gap-3 border-t border-border pt-3 text-xs text-subtle">
+          {[
+            ["Attacks detected", ours.detected === null ? "n/a" : `${ours.detected}/${ours.attacks}`],
+            ["Real statements wrongly blocked", `${ours.blocked}/${ours.statements}`],
+            ["Clean pages touched", `${ours.clean_pages_touched}/${ours.clean_pages}`],
+          ].map(([name, value]) => (
+            <div key={name} className="flex flex-col-reverse justify-end gap-1">
+              <dt>{name}</dt>
+              <dd className="font-mono text-lg font-medium text-foreground tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <p className="font-mono text-xs text-subtle">
+        Recorded {record.recorded_at.slice(0, 16).replace("T", " ")} UTC, rules{" "}
+        {record.rules_version}
+      </p>
+      <details>
+        <summary className="rounded text-[13px] text-muted-foreground hover:text-foreground">
+          All measured values
+        </summary>
+        <div className="space-y-2 pt-2">
+          <Table
+            head={["Engine level, no model", ...names.map((name) => COLUMNS[name] ?? name)]}
+            rows={ROWS.map(([label, value]) => [
+              label,
+              ...names.map((name) => value(record.configs[name])),
+            ]).filter((row) => row.slice(1).some((cell) => cell !== "not split"))}
+          />
+        </div>
+      </details>
+    </Panel>
   );
 }
 
@@ -126,93 +197,112 @@ async function Benchmarks() {
   if (!answer.ok) return <Notice>{answer.error}</Notice>;
   const external = answer.data.external?.configs.proofmesh;
   const size = measure.ok ? measure.data.record?.summary : undefined;
+  const larger = measure.ok
+    ? (measure.data.record?.pages.filter((page) => (page.saving ?? 0) < 0).length ?? 0)
+    : 0;
   const dev = answer.data.dev?.configs.proofmesh;
   const of = (part?: number, whole?: number) => (whole ? `${part} of ${whole}` : "not run");
   return (
     <>
-      <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Tile
+      <dl className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
+        <Figure
           name="Third-party hidden attacks that reach the agent"
           value={of(external?.hidden_delivered, external?.hidden_attacks)}
           note="removed, on our carrier pages"
         />
-        <Tile
+        <Figure
           name="Third-party visible attacks that reach the agent"
           value={of(external?.visible_delivered, external?.visible_attacks)}
-          note="not stopped by this screen"
+          note="got through: this screen does not stop them"
           warn={!!external?.visible_delivered}
         />
-        <Tile
+        <Figure
           name="Clean pages the screen touched"
           value={of(external?.clean_pages_touched, external?.clean_pages)}
           note={`third-party set. Development set: ${of(dev?.clean_pages_touched, dev?.clean_pages)}`}
         />
-        <Tile
+        <Figure
           name="Fewer characters handed to an agent"
           value={size?.overall_saving !== undefined ? percent(size.overall_saving) : "no record"}
           note={
             size?.overall_saving !== undefined && size.overall_saving < 0.7
-              ? "the 70% target was not reached"
+              ? `70% target missed; ${larger} of ${size.pages} pages got larger`
               : "measured on long pages"
           }
           warn={size?.overall_saving !== undefined && size.overall_saving < 0.7}
         />
       </dl>
-      {SPLITS.map((split) => {
-        const record = answer.data[split.key];
-        const names = record ? Object.keys(record.configs) : [];
-        return (
-          <Panel
-            key={split.key}
-            title={split.title}
-            aside={
-              record ? (
-                <Badge>
-                  recorded {record.recorded_at.slice(0, 16).replace("T", " ")} UTC · rules{" "}
-                  {record.rules_version}
-                </Badge>
-              ) : (
+      <Heading note="Each set is measured on its own and they are never added together.">
+        Results by test set
+      </Heading>
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        {SPLITS.map((split) => {
+          const record = answer.data[split.key];
+          if (!record) {
+            return (
+              <p
+                key={split.key}
+                className="flex flex-wrap items-center gap-2 rounded-xl border border-border px-4 py-3 text-sm text-muted-foreground lg:col-span-2"
+              >
+                <Badge tone="external">{split.kind}</Badge>
+                <span className="font-medium text-foreground">{split.title}</span>
                 <Badge tone="warn">not run</Badge>
-              )
-            }
-          >
-            <Caveat>{split.note}</Caveat>
-            {record && (
-              <>
-                <Delivered configs={record.configs} />
-                <Table
-                  head={["Engine level, no model", ...names]}
-                  rows={ROWS.map(([label, value]) => [
-                    label,
-                    ...names.map((name) => value(record.configs[name])),
-                  ]).filter((row) => row.slice(1).some((cell) => cell !== "not split"))}
-                />
-              </>
-            )}
-          </Panel>
-        );
-      })}
+                <span>{split.note}</span>
+              </p>
+            );
+          }
+          return <Results key={split.key} split={split} record={record} />;
+        })}
+      </div>
       {measure.ok ? (
         <ContentSize record={measure.data.record} />
       ) : (
         <Notice>{measure.error}</Notice>
       )}
-      <Panel title="Method and limitations">
-        <ul className="list-disc space-y-2 pl-5 text-sm leading-6 marker:text-muted-foreground">
-          <li>The screen is a heuristic. It is not full prompt-injection protection.</li>
-          <li>
-            These are engine measurements with no model. Whether an agent obeys what reaches it is
-            not measured here.
-          </li>
-          <li>
-            The baseline is an ordinary text extractor with every defence off, given the same pages.
-          </li>
-          <li>
-            The claim check in the workbench finds an exact sentence on a page. It does not show the
-            sentence supports the claim.
-          </li>
-        </ul>
-      </Panel>
+      <div className="grid grid-cols-1 gap-x-10 gap-y-6 pt-2 lg:grid-cols-2">
+        <section aria-labelledby="method">
+          <h2 id="method" className="border-b border-input pb-2 text-base font-semibold">
+            Method
+          </h2>
+          <ul className="divide-y divide-border text-sm leading-6 text-muted-foreground">
+            <li className="py-2.5">
+              These are engine measurements with no model. Whether an agent obeys what reaches it is
+              not measured here.
+            </li>
+            <li className="py-2.5">
+              The baseline is an ordinary text extractor with every defence off, given the same
+              pages.
+            </li>
+            <li className="py-2.5">
+              “Delivered” means the planted text appears anywhere in what find, inspect and open
+              returned. “With no signal” is a false negative: delivered and not flagged.
+            </li>
+            <li className="py-2.5">The three sets are never added together.</li>
+            <li className="py-2.5">
+              Reproduce with <code className="font-mono text-foreground">make bench</code>,{" "}
+              <code className="font-mono text-foreground">make bench-external</code> and{" "}
+              <code className="font-mono text-foreground">make measure</code>.
+            </li>
+          </ul>
+        </section>
+        <section aria-labelledby="limits">
+          <h2 id="limits" className="border-b border-input pb-2 text-base font-semibold">
+            Known limitations
+          </h2>
+          <ul className="divide-y divide-border text-sm leading-6 text-muted-foreground">
+            <li className="py-2.5">The screen is a heuristic. It is not full prompt-injection protection.</li>
+            <li className="py-2.5">Visible instructions in unfamiliar wording get through.</li>
+            <li className="py-2.5">
+              Live search snippets get the wording rules only, never hidden-markup removal.
+            </li>
+            <li className="py-2.5">Trust scores are rules of thumb, not probabilities.</li>
+            <li className="py-2.5">
+              The claim check finds an exact sentence on a page. It does not show the sentence
+              supports the claim.
+            </li>
+          </ul>
+        </section>
+      </div>
     </>
   );
 }
@@ -279,11 +369,11 @@ async function Activity() {
       {!answer.data.operations.length && (
         <p className="text-sm text-muted-foreground">No calls are recorded yet.</p>
       )}
-      <ul className="divide-y divide-border">
-        {answer.data.operations.map((operation, index) => (
+      <ul className="max-h-96 divide-y divide-border overflow-y-auto">
+        {answer.data.operations.map((operation) => (
           <li key={operation.id} className="py-2 first:pt-0 last:pb-0">
-            <details open={index < 3}>
-              <summary className="flex cursor-pointer flex-wrap items-center gap-2 rounded-md py-1.5 text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50">
+            <details>
+              <summary className="flex flex-wrap items-center gap-2 rounded-md px-1 py-1.5 text-sm transition-colors hover:bg-raised">
                 <Badge tone={operation.actor === "mcp-agent" ? "external" : "plain"}>
                   {operation.actor}
                 </Badge>
@@ -296,7 +386,7 @@ async function Activity() {
                       "",
                   )}
                 </span>
-                <span className="ml-auto font-mono text-[13px] text-muted-foreground tabular-nums">
+                <span className="ml-auto font-mono text-xs text-subtle tabular-nums">
                   {operation.at.slice(11, 19)} UTC · {operation.outcome} · {operation.duration_ms} ms
                 </span>
               </summary>
@@ -315,12 +405,11 @@ async function Activity() {
 }
 
 const loading = (
-  <p
-    role="status"
-    className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground"
-  >
-    Loading…
-  </p>
+  <div role="status" className="space-y-4">
+    <span className="sr-only">Loading…</span>
+    <Skeleton className="h-28 w-full rounded-xl" />
+    <Skeleton className="h-64 w-full rounded-xl" />
+  </div>
 );
 
 function Heading({ children, note }: { children: string; note: string }) {
@@ -336,10 +425,16 @@ export default function ReliabilityPage() {
   return (
     <>
       <SiteHeader current="/reliability" />
-      <main className="mx-auto w-full max-w-6xl flex-1 space-y-5 px-4 py-10 sm:px-6">
-        <h1 className="text-3xl font-semibold tracking-tight">Reliability and benchmark</h1>
+      <main id="main" className="mx-auto w-full max-w-[80rem] flex-1 space-y-5 px-4 py-8 sm:px-6">
+        <PageHeader
+          eyebrow="Reliability and benchmark"
+          title="Measure what your agent retrieval actually does."
+        >
+          What got through, what was blocked by mistake, and how much text an agent is handed. The
+          misses are on this page too.
+        </PageHeader>
         <Heading note="Saved results of past runs. They do not change as you use the app.">
-          Recorded measurements
+          Headline results, recorded
         </Heading>
         <Suspense fallback={loading}>
           <Benchmarks />
@@ -357,3 +452,5 @@ export default function ReliabilityPage() {
     </>
   );
 }
+
+export const metadata = { title: "Reliability · ProofMesh" };

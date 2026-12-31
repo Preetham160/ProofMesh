@@ -1,3 +1,4 @@
+import { Check, Clock, Lock, Minus, ShieldAlert, X } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Badge, type Tone } from "@/components/search/parts";
@@ -32,6 +33,74 @@ function states(status: string): { duplicate: string; approval: string; tone: To
   }
 }
 
+type Mark = { label: string; tone: Tone };
+
+/** Previewed, then approval, submission and a read-back; or where it stopped instead. */
+function progress(status: string, verified: boolean | null | undefined): Mark[] {
+  const done = (label: string): Mark => ({ label, tone: "good" });
+  const waiting = (label: string): Mark => ({ label, tone: "warn" });
+  const later = (label: string): Mark => ({ label, tone: "plain" });
+  const bad = (label: string): Mark => ({ label, tone: "bad" });
+  const start = [done("Finding identified"), done("Report drafted"), done("Previewed")];
+  const approved = [...start, done("Approved")];
+  switch (status) {
+    case "ready":
+    case "approval_required":
+      return [...start, waiting("Awaiting approval"), later("Submitted"), later("Verified")];
+    case "created":
+      return [
+        ...approved,
+        done("Submitted"),
+        verified
+          ? done("Verified")
+          : verified === false
+            ? bad("Does not match")
+            : waiting("Not verified"),
+      ];
+    case "unconfirmed":
+      return [...approved, waiting("Submission unconfirmed")];
+    case "failed":
+      return [...approved, bad("Failed")];
+    case "duplicate":
+      return [...start, done("Duplicate: nothing written")];
+    default:
+      return [...start, bad("Cannot be filed")];
+  }
+}
+
+const MARKS = {
+  good: { Icon: Check, look: "border-success/60 bg-success/10 text-success", line: "bg-success/50" },
+  warn: { Icon: Clock, look: "border-warning bg-warning/10 text-warning", line: "bg-warning/60" },
+  bad: { Icon: X, look: "border-destructive/70 bg-destructive/10 text-destructive", line: "bg-destructive/60" },
+  plain: { Icon: Minus, look: "border-input text-faint", line: "bg-input" },
+  external: { Icon: Check, look: "border-evidence/60 text-evidence", line: "bg-evidence/50" },
+  simulated: { Icon: Minus, look: "border-dashed border-faint text-faint", line: "bg-input" },
+};
+
+/** Where the report stands, as a track: down on a phone, across when there is room. */
+function Track({ marks }: { marks: Mark[] }) {
+  return (
+    <ol aria-label="Report progress" className="flex flex-col gap-2 px-4 py-4 @xl:flex-row @xl:gap-0">
+      {marks.map((mark) => {
+        const { Icon, look, line } = MARKS[mark.tone];
+        return (
+          <li key={mark.label} className="relative flex items-center gap-2.5 @xl:flex-1 @xl:flex-col @xl:items-start @xl:gap-2 @xl:pr-3">
+            <span aria-hidden className={`hidden h-0.5 w-full rounded-full @xl:block ${line}`} />
+            <span className="flex items-center gap-2">
+              <span aria-hidden className={`grid size-5 shrink-0 place-items-center rounded-full border ${look}`}>
+                <Icon className="size-3" />
+              </span>
+              <span className={`text-[13px] leading-5 ${mark.tone === "plain" ? "text-subtle" : "font-medium"}`}>
+                {mark.label}
+              </span>
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 function Row({ name, children }: { name: string; children: ReactNode }) {
   return (
     <div className="grid gap-1 px-4 py-3 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-4">
@@ -55,52 +124,77 @@ export function ReportBox({
   onApprove: (approval: string) => void;
 }) {
   const { duplicate, approval, tone } = states(report.status);
+  const fixture = report.draft?.title.startsWith("[ProofMesh test]");
   return (
-    <div className="overflow-hidden rounded-lg border border-input bg-well">
+    <section aria-label="GitHub report" className="@container overflow-hidden rounded-xl border border-input bg-card">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
         <h3 className="text-sm font-semibold">GitHub report</h3>
         <span className="flex flex-wrap gap-2">
-          {report.draft?.title.startsWith("[ProofMesh test]") && (
-            <Badge tone="warn">demonstration finding</Badge>
-          )}
+          {fixture && <Badge tone="warn">demonstration finding</Badge>}
           <Badge tone={tone}>{report.status.replaceAll("_", " ")}</Badge>
         </span>
       </div>
-      <dl className="divide-y divide-border">
+      {fixture && (
+        <p className="border-b border-border bg-raised/60 px-4 py-2 text-[13px] text-muted-foreground">
+          A fictional demonstration fixture, not a real security incident.
+        </p>
+      )}
+      {report.draft && <Track marks={progress(report.status, report.verified)} />}
+      <dl className="divide-y divide-border border-t border-border">
         <Row name="Finding">{trigger}</Row>
         <Row name="Duplicate check">{duplicate}</Row>
         {report.draft && (
           <Row name="Proposed issue">
             <p className="font-semibold">{report.draft.title}</p>
-            <pre className="max-h-64 overflow-auto rounded-md border border-border bg-background p-3 font-mono text-[13px] leading-6 break-words whitespace-pre-wrap">
-              {report.draft.body}
-            </pre>
+            <details open={report.status === "ready"}>
+              <summary className="rounded text-[13px] text-muted-foreground hover:text-foreground">
+                Issue text, exactly as it would be sent
+              </summary>
+              <pre className="mt-2 max-h-64 overflow-auto rounded-lg border border-border bg-well p-3 font-mono text-xs leading-6 break-words whitespace-pre-wrap">
+                {report.draft.body}
+              </pre>
+            </details>
           </Row>
         )}
         <Row name="Approval">{approval}</Row>
         <Row name="Result">
           {report.detail && <p>{report.detail}</p>}
-          {report.existing ? (
-            <p className="font-mono text-[13px] break-all">{report.existing}</p>
+          {report.existing?.startsWith("https://github.com/") ? (
+            <a
+              href={report.existing}
+              target="_blank"
+              rel="noreferrer"
+              className="block rounded font-mono text-xs break-all text-evidence underline underline-offset-4"
+            >
+              {report.existing}
+            </a>
+          ) : report.existing ? (
+            <p className="font-mono text-xs break-all">{report.existing}</p>
           ) : (
-            <p className="text-muted-foreground">No issue to show.</p>
+            <p className="text-subtle">No issue to show.</p>
           )}
         </Row>
       </dl>
       {report.status === "ready" && report.draft && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-amber-400/30 bg-amber-400/10 px-4 py-3">
-          <p className="text-sm text-amber-200">
-            Not filed. Approving creates the issue on GitHub.
+        <div className="space-y-3 border-t-2 border-warning/60 bg-warning/6 px-4 py-4">
+          <p className="flex items-start gap-2.5 text-sm leading-6">
+            <ShieldAlert aria-hidden className="mt-1 size-4 shrink-0 text-warning" />
+            <span>
+              <strong className="font-semibold text-warning">External write.</strong> Not filed.
+              Approving creates the issue on GitHub, and it cannot be undone from here.
+            </span>
           </p>
           <Button
-            className="h-auto min-h-10 max-w-full shrink px-4 py-2 text-left break-all whitespace-normal"
+            variant="write"
+            className="h-auto min-h-11 max-w-full shrink px-4 py-2 text-left wrap-anywhere whitespace-normal"
             disabled={disabled}
             onClick={() => onApprove(report.draft!.fingerprint)}
           >
+            <Lock aria-hidden />
             Approve: create this issue in {report.draft.repo}
           </Button>
         </div>
       )}
-    </div>
+    </section>
   );
 }

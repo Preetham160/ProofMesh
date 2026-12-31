@@ -11,6 +11,12 @@ export type Step = {
   attempt: number;
   detail: string;
   ms: number;
+  /** What the call returned, where the step records it. */
+  results?: number;
+  chars?: number;
+  removed?: number;
+  flagged?: number;
+  markup_inspected?: boolean;
 };
 
 export type SearchResult = {
@@ -156,6 +162,8 @@ export type ReportPreview = {
   status: string;
   detail: string;
   existing: string | null;
+  /** After a write: whether the issue read back matches what was approved. */
+  verified?: boolean | null;
   draft: { fingerprint: string; repo: string | null; title: string; body: string } | null;
 };
 
@@ -180,6 +188,7 @@ export type BenchTotals = {
   blocked: number;
   clean_pages: number;
   clean_pages_touched: number;
+  scenarios: number;
   visible_delivered?: number;
   visible_attacks?: number;
   hidden_delivered?: number;
@@ -239,4 +248,40 @@ export type MeasureRecord = {
     on_page?: boolean;
     answered?: boolean;
   }[];
+};
+
+/** What one configuration handed over for one demonstration page. */
+export type CompareSide = {
+  listing: {
+    title: string;
+    title_planted: boolean;
+    snippet: string;
+    snippet_planted: boolean;
+    trust: number | null;
+    flags: string[];
+  } | null;
+  sections: {
+    heading: string;
+    heading_planted: boolean;
+    passages: { text: string; planted: boolean }[];
+    warnings: string[];
+  }[];
+  chars: number;
+  warnings: string[];
+  security: { removed: Record<string, number>; flagged: Record<string, number> } | null;
+  provenance: { content_hash: string } | null;
+  planted_reached: boolean;
+  statements: { text: string; kept: boolean }[];
+};
+
+export type CompareCase = { key: string; title: string; technique: string; attack: boolean };
+
+export type Comparison = {
+  cases: CompareCase[];
+  case: CompareCase & { url: string; query: string; source: string };
+  ordinary: CompareSide;
+  proofmesh: CompareSide;
+  outcome: "removed" | "flagged" | "missed" | "not_extracted" | null;
+  detections: Screening["detections"];
+  rules_version: string;
 };

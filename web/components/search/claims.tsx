@@ -1,6 +1,15 @@
 import { CircleCheck, CircleX, LoaderCircle, Sparkles } from "lucide-react";
 
-import { Badge, Caveat, Facts, Label, Panel, type Tone } from "@/components/search/parts";
+import {
+  Badge,
+  Caveat,
+  Facts,
+  Label,
+  Panel,
+  Skeleton,
+  domainOf,
+  type Tone,
+} from "@/components/search/parts";
 import { Button } from "@/components/ui/button";
 import type { AgentRun, Citations, Claim, ClaimStatus } from "@/lib/types";
 
@@ -36,42 +45,39 @@ function ClaimItem({ claim, source }: { claim: Claim; source: number }) {
   const found = claim.status === "quote_found";
   const Icon = found ? CircleCheck : CircleX;
   return (
-    <li
-      className={`flex gap-3 rounded-lg border p-4 ${
-        found ? "border-border bg-well" : "border-red-400/30 bg-red-400/5"
-      }`}
-    >
-      <Icon
-        aria-hidden
-        className={`mt-1 size-4 shrink-0 ${found ? "text-emerald-400" : "text-red-400"}`}
-      />
-      <div className="min-w-0 flex-1 space-y-3">
-        <p
-          className={`text-base leading-7 break-words ${
-            found ? "" : "text-muted-foreground line-through"
+    <li className="space-y-3 py-4 first:pt-1">
+      <p
+        className={`text-lg leading-8 break-words ${
+          found ? "" : "text-subtle line-through"
+        }`}
+      >
+        {claim.claim || "(no claim)"}
+        {source > 0 && (
+          <a
+            href={`#source-${source}`}
+            aria-label={`Source ${source}`}
+            className="ml-2 inline-block min-w-5 rounded border border-evidence/45 px-1 text-center align-text-top font-mono text-xs leading-4 text-evidence no-underline transition-colors hover:bg-evidence/15"
+          >
+            {source}
+          </a>
+        )}
+      </p>
+      {claim.quote && (
+        <blockquote className="border-l-2 border-evidence/60 pl-3 text-sm leading-6 break-words text-muted-foreground">
+          “{claim.quote}”
+        </blockquote>
+      )}
+      <p className="flex flex-wrap items-center gap-2">
+        <span
+          className={`flex items-center gap-1.5 text-[13px] font-medium ${
+            found ? "text-success" : "text-destructive"
           }`}
         >
-          {claim.claim || "(no claim)"}
-          {source > 0 && (
-            <a
-              href={`#source-${source}`}
-              aria-label={`Source ${source}`}
-              className="ml-2 inline-block rounded border border-cyan-400/40 px-1.5 align-text-top font-mono text-xs leading-4 text-cyan-300 no-underline outline-none hover:bg-cyan-400/10 focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
-              {source}
-            </a>
-          )}
-        </p>
-        {claim.quote && (
-          <blockquote className="border-l-2 border-input pl-3 text-sm leading-6 break-words text-muted-foreground">
-            “{claim.quote}”
-          </blockquote>
-        )}
-        <p className="flex flex-wrap items-center gap-2">
-          <Badge tone={found ? "good" : "bad"}>{REASONS[claim.status]}</Badge>
-          {claim.section_warned && <Badge tone="warn">section carries a warning</Badge>}
-        </p>
-      </div>
+          <Icon aria-hidden className="size-3.5" />
+          {REASONS[claim.status]}
+        </span>
+        {claim.section_warned && <Badge tone="warn">section carries a warning</Badge>}
+      </p>
     </li>
   );
 }
@@ -85,7 +91,7 @@ function Answer({ run }: { run: AgentRun }) {
     return (
       <div className="space-y-2">
         {claims && <Badge tone="warn">no quoted claims: nothing below is backed</Badge>}
-        <p className="rounded-lg border border-border bg-well p-4 text-base leading-7 break-words whitespace-pre-wrap">
+        <p className="max-w-[68ch] text-lg leading-8 break-words whitespace-pre-wrap">
           {run.answer}
         </p>
       </div>
@@ -99,7 +105,7 @@ function Answer({ run }: { run: AgentRun }) {
         <Label>
           Answer: {backed.length} of {claims.claims.length} claim(s) quoted from the page
         </Label>
-        <ul className="space-y-2">
+        <ul className="divide-y divide-border">
           {backed.map((claim, index) => (
             <ClaimItem key={index} claim={claim} source={numberOf(claim.url)} />
           ))}
@@ -107,10 +113,10 @@ function Answer({ run }: { run: AgentRun }) {
       </div>
       {(dropped.length > 0 || claims.other.length > 0) && (
         <div className="space-y-2">
-          <h3 className="text-sm font-semibold text-amber-300">
+          <h3 className="border-t border-border pt-4 text-sm font-semibold text-warning">
             Left out of the answer
           </h3>
-          <ul className="space-y-2">
+          <ul className="divide-y divide-border">
             {dropped.map((claim, index) => (
               <ClaimItem key={index} claim={claim} source={numberOf(claim.url)} />
             ))}
@@ -139,7 +145,7 @@ function Answer({ run }: { run: AgentRun }) {
   );
 }
 
-function Sources({ run }: { run: AgentRun }) {
+function Sources({ run, titles }: { run: AgentRun; titles: Record<string, string> }) {
   const sources = sourcesOf(run);
   return (
     <div className="space-y-3">
@@ -153,11 +159,18 @@ function Sources({ run }: { run: AgentRun }) {
             <li
               key={url}
               id={`source-${index + 1}`}
-              className="flex gap-3 rounded-lg border border-border bg-well p-3 target:border-cyan-400/60"
+              className="flex gap-3 rounded-lg border border-border p-3 transition-colors target:border-evidence target:bg-evidence/6"
             >
-              <span className="font-mono text-[13px] text-cyan-300">{index + 1}</span>
+              <span className="font-mono text-[13px] text-evidence">{index + 1}</span>
               <div className="min-w-0 space-y-1.5">
-                <p className="font-mono text-[13px] leading-5 wrap-anywhere">{url}</p>
+                <p className="text-sm leading-5 font-medium break-words">
+                  {titles[url] || domainOf(url)}
+                </p>
+                <p className="font-mono text-xs leading-5 text-subtle wrap-anywhere">
+                  <span className="text-muted-foreground">{domainOf(url)}</span>
+                  <br />
+                  {url}
+                </p>
                 {cited ? (
                   <Badge tone={CITATION_LEVELS[cited.level].tone}>
                     {CITATION_LEVELS[cited.level].label}
@@ -166,7 +179,7 @@ function Sources({ run }: { run: AgentRun }) {
                   <Badge>not traced</Badge>
                 )}
                 {cited && cited.sections.length > 0 && (
-                  <p className="text-[13px] text-muted-foreground">
+                  <p className="text-xs text-subtle">
                     {cited.sections.length} section(s) read, {chars} characters
                   </p>
                 )}
@@ -186,11 +199,14 @@ export function AgentPanel({
   run,
   running,
   disabled,
+  titles,
   onAsk,
 }: {
   run: AgentRun | null;
   running: boolean;
   disabled: boolean;
+  /** Page titles from the search, by address. Untrusted text. */
+  titles: Record<string, string>;
   onAsk: () => void;
 }) {
   return (
@@ -199,7 +215,7 @@ export function AgentPanel({
       number={5}
       title="Agent response"
       aside={
-        <Button className="h-10 px-4" disabled={disabled} onClick={onAsk}>
+        <Button disabled={disabled} onClick={onAsk}>
           <Sparkles aria-hidden />
           Run an agent
         </Button>
@@ -210,19 +226,20 @@ export function AgentPanel({
         inspect and open, over MCP.
       </p>
       {running && (
-        <p className="flex items-center gap-3 rounded-lg bg-well px-4 py-5 text-sm">
-          <LoaderCircle
-            aria-hidden
-            className="size-4 animate-spin text-cyan-300 motion-reduce:animate-none"
-          />
-          Waiting for the agent. Nothing is shown until its run ends.
-        </p>
+        <div className="space-y-3 border-t border-border pt-4">
+          <p className="flex items-center gap-3 text-sm">
+            <LoaderCircle aria-hidden className="size-4 animate-spin text-evidence" />
+            Waiting for the agent. Nothing is shown until its run ends.
+          </p>
+          <Skeleton className="h-5 w-4/5" />
+          <Skeleton className="h-3 w-3/5" />
+        </div>
       )}
       {run && (
-        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 items-start gap-8 border-t border-border pt-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <Answer run={run} />
           <div className="space-y-6">
-            <Sources run={run} />
+            <Sources run={run} titles={titles} />
             <div className="space-y-3">
               <Label>Tool calls, in order</Label>
               <ol className="space-y-2">

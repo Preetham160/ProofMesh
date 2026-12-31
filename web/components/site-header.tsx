@@ -1,22 +1,24 @@
-import { ShieldCheck } from "lucide-react";
+import { GitCompareArrows, Route, Search, Gauge } from "lucide-react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 
+import { Mark } from "@/components/brand";
 import { getHealth } from "@/lib/health";
 
 const PAGES = [
-  { href: "/", label: "Search workbench" },
-  { href: "/reliability", label: "Reliability and benchmark" },
+  { href: "/", label: "Search", Icon: Search },
+  { href: "/compare", label: "Compare", Icon: GitCompareArrows },
+  { href: "/workflow", label: "Workflow", Icon: Route },
+  { href: "/reliability", label: "Reliability", Icon: Gauge },
 ] as const;
 
-function Pill({ dot, children }: { dot: string; children: string }) {
+type Page = (typeof PAGES)[number]["href"];
+
+function Status({ dot, children }: { dot: string; children: string }) {
   return (
-    <p
-      role="status"
-      className="flex items-center gap-2 rounded-full border border-border px-3 py-1 text-[13px] text-muted-foreground"
-    >
-      <span aria-hidden className={`size-2 rounded-full ${dot}`} />
+    <p role="status" className="flex items-center gap-2 font-mono text-xs whitespace-nowrap text-subtle">
+      <span aria-hidden className={`size-1.5 rounded-full ${dot}`} />
       {children}
     </p>
   );
@@ -26,47 +28,69 @@ function Pill({ dot, children }: { dot: string; children: string }) {
 async function ApiStatus() {
   await connection();
   const health = await getHealth();
-  if (!health) return <Pill dot="bg-red-400">API unreachable at load</Pill>;
+  if (!health) return <Status dot="bg-destructive">API unreachable at load</Status>;
   return health.status === "ok" ? (
-    <Pill dot="bg-emerald-400">API ready at load</Pill>
+    <Status dot="bg-success">API ready at load</Status>
   ) : (
-    <Pill dot="bg-amber-400">API degraded at load</Pill>
+    <Status dot="bg-warning">API degraded at load</Status>
   );
 }
 
-export function SiteHeader({ current }: { current: (typeof PAGES)[number]["href"] }) {
+/** Top bar on wide screens; on a phone the same four pages sit under the thumb. */
+export function SiteHeader({ current }: { current: Page }) {
   return (
-    <header className="border-b border-border bg-well">
-      <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-x-8 gap-y-3 px-4 py-3 sm:px-6">
-        <p className="flex items-center gap-3">
-          <span className="grid size-9 place-items-center rounded-lg border border-emerald-400/30 bg-emerald-400/10">
-            <ShieldCheck aria-hidden className="size-5 text-primary" />
-          </span>
-          <span className="leading-tight">
-            <span className="block text-base font-semibold tracking-tight">ProofMesh</span>
-            <span className="block text-[13px] text-muted-foreground">
-              Agent Search Infrastructure
+    <>
+      <a
+        href="#main"
+        className="sr-only rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50"
+      >
+        Skip to content
+      </a>
+      <header className="sticky top-0 z-30 border-b border-border bg-background/90 backdrop-blur-md">
+        <div className="mx-auto flex h-16 w-full max-w-[80rem] items-center gap-6 px-4 sm:px-6">
+          <Link href="/" className="flex shrink-0 items-center gap-3 rounded-lg">
+            <Mark />
+            <span className="leading-tight">
+              <span className="block text-[15px] font-semibold tracking-tight">ProofMesh</span>
+              <span className="block text-xs text-subtle md:max-lg:hidden">Agent trust infrastructure</span>
             </span>
-          </span>
-        </p>
-        <nav aria-label="Pages" className="order-last flex w-full gap-1 md:order-none md:w-auto">
-          {PAGES.map((page) => (
-            <Link
-              key={page.href}
-              href={page.href}
-              aria-current={page.href === current ? "page" : undefined}
-              className="rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current=page]:bg-muted aria-[current=page]:text-foreground"
-            >
-              {page.label}
-            </Link>
-          ))}
-        </nav>
-        <div className="ml-auto">
-          <Suspense fallback={<Pill dot="bg-slate-500">Checking the API</Pill>}>
-            <ApiStatus />
-          </Suspense>
+          </Link>
+          <nav aria-label="Pages" className="hidden h-full items-stretch gap-1 md:flex">
+            {PAGES.map(({ href, label, Icon }) => (
+              <Link
+                key={href}
+                href={href}
+                aria-current={href === current ? "page" : undefined}
+                className="relative flex items-center gap-2 px-3 text-sm font-medium text-muted-foreground transition-colors after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-primary after:opacity-0 after:transition-opacity hover:text-foreground aria-[current=page]:text-foreground aria-[current=page]:after:opacity-100"
+              >
+                <Icon aria-hidden className="size-4 opacity-70 md:max-lg:hidden" />
+                {label}
+              </Link>
+            ))}
+          </nav>
+          <div className="ml-auto">
+            <Suspense fallback={<Status dot="bg-faint">Checking the API</Status>}>
+              <ApiStatus />
+            </Suspense>
+          </div>
         </div>
-      </div>
-    </header>
+      </header>
+      <nav
+        aria-label="Pages, at the foot of the screen"
+        className="fixed inset-x-0 bottom-0 z-30 grid h-16 grid-cols-4 border-t border-border bg-card/95 backdrop-blur-md md:hidden"
+      >
+        {PAGES.map(({ href, label, Icon }) => (
+          <Link
+            key={href}
+            href={href}
+            aria-current={href === current ? "page" : undefined}
+            className="relative flex flex-col items-center justify-center gap-1 text-xs font-medium text-muted-foreground before:absolute before:inset-x-6 before:top-0 before:h-0.5 before:bg-primary before:opacity-0 aria-[current=page]:text-foreground aria-[current=page]:before:opacity-100"
+          >
+            <Icon aria-hidden className="size-5" />
+            {label}
+          </Link>
+        ))}
+      </nav>
+    </>
   );
 }

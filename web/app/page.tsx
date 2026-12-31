@@ -1,32 +1,53 @@
+import { GitCompareArrows } from "lucide-react";
+import Link from "next/link";
 import { Suspense } from "react";
 
+import { PageHeader } from "@/components/page-header";
+import { Skeleton } from "@/components/search/parts";
+import { Specimen } from "@/components/search/specimen";
 import { Workbench } from "@/components/search/workbench";
 import { SiteHeader } from "@/components/site-header";
 import { SystemStatus } from "@/components/system-status";
+import { buttonVariants } from "@/components/ui/button";
 
 export default function Home() {
   return (
     <>
       <SiteHeader current="/" />
-      <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-7 sm:px-6">
-        <div className="space-y-2">
-          <p className="text-sm font-medium text-primary">
-            A trustworthy search engine for AI agents.
-          </p>
-          <h1 className="text-3xl leading-tight font-semibold tracking-tight text-balance sm:text-4xl">
-            Search smarter. Screen what your agents read.
-          </h1>
-          <p className="max-w-3xl text-base leading-7 text-muted-foreground">
-            An agent-first search engine that retrieves relevant evidence, screens hidden
-            instructions and preserves source provenance. The screen is a heuristic, not full
-            protection.
-          </p>
-        </div>
+      <main id="main" className="mx-auto w-full max-w-[80rem] flex-1 space-y-7 px-4 py-8 sm:px-6">
+        <PageHeader
+          eyebrow="Agent trust infrastructure"
+          title={
+            <>
+              Search smarter. <br className="hidden sm:block" />
+              Screen what your agents read.
+            </>
+          }
+          aside={
+            <Suspense fallback={<Skeleton className="h-64 w-full rounded-xl" />}>
+              <Specimen />
+            </Suspense>
+          }
+          actions={
+            <>
+              <Link href="/compare" className={buttonVariants({ variant: "outline" })}>
+                <GitCompareArrows aria-hidden />
+                Compare with ordinary search
+              </Link>
+              <span className="text-[13px] text-subtle">
+                A heuristic screen: instructions written in plain sight can get through.
+              </span>
+            </>
+          }
+        >
+          Retrieve useful information, inspect suspicious content, and give agents better
+          visibility into the sources they consume.
+        </PageHeader>
 
         <Workbench />
 
-        <details className="overflow-hidden rounded-xl border border-border bg-card">
-          <summary className="cursor-pointer px-5 py-4 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+        <details className="group overflow-hidden rounded-xl border border-border">
+          <summary className="px-5 py-3 text-[13px] font-medium text-muted-foreground hover:text-foreground focus-visible:-outline-offset-2">
             System status
           </summary>
           <Suspense

@@ -1,16 +1,76 @@
-import { ShieldAlert } from "lucide-react";
+import { Ban, ChevronRight, FileCheck, FileSearch, Flag } from "lucide-react";
+import Link from "next/link";
 
-import { Badge, Caveat, Facts, Notice, Panel, Route } from "@/components/search/parts";
+import { Badge, Caveat, Facts, Notice, Panel, Route, domainOf } from "@/components/search/parts";
 import { ReportBox } from "@/components/search/report";
 import { Button } from "@/components/ui/button";
-import type { Inspection, ReportPreview, Screening, Section } from "@/lib/types";
+import type { Inspection, ReportPreview, Screening, SearchResult, Section } from "@/lib/types";
+
+/** The four things known about the chosen result. Nothing is shown before it is known. */
+export function EvidenceSummary({
+  result,
+  screening,
+}: {
+  result: SearchResult | null;
+  screening: Screening | null;
+}) {
+  const removed = screening?.detections.filter((item) => item.action === "removed").length ?? 0;
+  const flagged = (screening?.detections.length ?? 0) - removed;
+  const known = !!screening?.inspected;
+  const cells: [string, string, string][] = [
+    [
+      "Screening",
+      known ? (screening.markup_inspected ? "Done" : "Text only") : "Not run",
+      known && !screening.markup_inspected ? "text-warning" : "",
+    ],
+    ["Removed", known ? String(removed) : "–", removed ? "text-destructive" : ""],
+    ["Flagged", known ? String(flagged) : "–", flagged ? "text-warning" : ""],
+    ["Trust, at search", result?.trust != null ? String(result.trust) : "–", ""],
+  ];
+  return (
+    <section
+      aria-label="Evidence summary"
+      className="overflow-hidden rounded-xl border border-border bg-card"
+    >
+      <p className="border-b border-border px-4 py-2.5 text-[13px] text-subtle sm:px-5">
+        {result ? (
+          <>
+            Evidence for <span className="font-mono text-evidence">{domainOf(result.url)}</span>
+          </>
+        ) : (
+          "Choose a result to inspect it. What the screen did will appear here."
+        )}
+      </p>
+      <dl className="grid grid-cols-2 sm:grid-cols-4">
+        {cells.map(([name, value, tone]) => (
+          <div
+            key={name}
+            className="border-border px-4 py-3 not-first:border-l max-sm:nth-3:border-t max-sm:nth-3:border-l-0 max-sm:nth-4:border-t sm:px-5"
+          >
+            <dt className="text-xs text-subtle">{name}</dt>
+            <dd
+              className={`mt-1 font-mono text-lg font-medium tabular-nums ${
+                value === "–" || value === "Not run" ? "text-faint" : tone
+              }`}
+            >
+              {value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
 
 export function InspectPanel({
   inspection,
   section,
   disabled,
+  noted,
   onOpen,
 }: {
+  /** Warnings already on screen above the results, so they are not said twice. */
+  noted: string[];
   inspection: Inspection;
   section: Section | null;
   disabled: boolean;
@@ -30,8 +90,45 @@ export function InspectPanel({
         <p className="text-base leading-6 font-semibold break-words">
           {inspection.title || "(no title)"}
         </p>
-        <p className="font-mono text-[13px] break-all text-cyan-300">{inspection.url}</p>
+        <p className="font-mono text-xs break-all text-evidence">{inspection.url}</p>
       </div>
+      {inspection.warnings
+        .filter((warning) => !noted.includes(warning))
+        .map((warning) => (
+          <Notice key={warning} quiet>
+            {warning}
+          </Notice>
+        ))}
+      {outline.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold">Sections, best match first. Open one to read it.</h3>
+          <ul className="max-h-72 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+            {outline.map((item, index) => (
+              <li key={item.slice_id}>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => onOpen(item.slice_id)}
+                  aria-pressed={section?.slice_id === item.slice_id}
+                  className="group flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2.5 text-left transition-colors hover:bg-raised focus-visible:-outline-offset-2 aria-pressed:bg-higher"
+                >
+                  <span className="min-w-0 flex-1 basis-40 text-sm break-words">
+                    {item.heading || "(text before the first heading)"}
+                  </span>
+                  {index === 0 && item.score > 0 && <Badge tone="good">best match</Badge>}
+                  <span className="font-mono text-xs text-subtle">
+                    {item.kind}, {item.chars} chars, match {item.score}
+                  </span>
+                  <ChevronRight
+                    aria-hidden
+                    className="size-4 text-faint group-hover:text-foreground group-aria-pressed:text-primary"
+                  />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {provenance && (
         <Facts
           items={[
@@ -46,43 +143,14 @@ export function InspectPanel({
             ["Hidden markup", provenance.markup_inspected ? "inspected" : "not inspected"],
             [
               "Content hash",
-              <code key="hash" className="font-mono break-all">
+              <code key="hash" className="font-mono text-xs break-all">
                 {provenance.content_hash}
               </code>,
             ],
           ]}
         />
       )}
-      {inspection.warnings.map((warning) => (
-        <Notice key={warning}>{warning}</Notice>
-      ))}
       <Route steps={inspection.steps.filter((step) => step.step === "fetch")} />
-      {outline.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="text-sm font-semibold">Sections, best match first. Open one to read it.</h3>
-          <ul className="max-h-72 overflow-y-auto rounded-lg border border-border">
-            {outline.map((item, index) => (
-              <li key={item.slice_id} className="not-first:border-t not-first:border-border">
-                <button
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => onOpen(item.slice_id)}
-                  aria-pressed={section?.slice_id === item.slice_id}
-                  className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:bg-emerald-400/10"
-                >
-                  <span className="min-w-0 flex-1 basis-40 text-sm break-words">
-                    {item.heading || "(text before the first heading)"}
-                  </span>
-                  {index === 0 && item.score > 0 && <Badge tone="good">best match</Badge>}
-                  <span className="font-mono text-[13px] text-muted-foreground">
-                    {item.kind} · {item.chars} chars · match {item.score}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
     </Panel>
   );
 }
@@ -100,14 +168,14 @@ function Amount({
   bar: string;
 }) {
   return (
-    <div className="space-y-1.5">
-      <p className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+    <div className="space-y-1.5" title={`${label}: ${chars} characters`}>
+      <p className="flex flex-wrap items-baseline justify-between gap-2 text-[13px]">
         <span className="text-muted-foreground">{label}</span>
         <span className="font-mono tabular-nums">{chars} characters</span>
       </p>
-      <div aria-hidden className="h-2 rounded-full bg-muted">
+      <div aria-hidden className="h-1.5 rounded-r bg-raised">
         <div
-          className={`h-2 rounded-full ${bar}`}
+          className={`h-1.5 rounded-r ${bar}`}
           style={{ width: `${most ? (chars / most) * 100 : 0}%` }}
         />
       </div>
@@ -117,12 +185,14 @@ function Amount({
 
 export function ScreeningPanel({
   screening,
+  demonstration,
   report,
   disabled,
   onPreview,
   onApprove,
 }: {
   screening: Screening;
+  demonstration: boolean;
   report: ReportPreview | null;
   disabled: boolean;
   onPreview: () => void;
@@ -147,15 +217,15 @@ export function ScreeningPanel({
         )
       }
     >
-      <div className="space-y-3 rounded-lg bg-well p-4">
+      <div className="space-y-3">
         <Amount
           label="An ordinary extractor would pass on"
           chars={ordinary}
           most={most}
-          bar="bg-slate-500"
+          bar="bg-faint"
         />
-        <Amount label="ProofMesh passes on" chars={screened} most={most} bar="bg-emerald-400" />
-        <p className="text-[13px] text-muted-foreground">
+        <Amount label="ProofMesh passes on" chars={screened} most={most} bar="bg-evidence" />
+        <p className="text-[13px] text-subtle">
           Removed: {removed.length} passage(s). Flagged and still passed on: {flagged}.
         </p>
       </div>
@@ -163,28 +233,35 @@ export function ScreeningPanel({
         <Notice>This page arrived as text only, so hidden markup was not checked.</Notice>
       )}
       {screening.detections.length > 0 && (
-        <ul className="max-h-80 space-y-3 overflow-y-auto">
+        <ul className="max-h-96 space-y-2 overflow-y-auto">
           {screening.detections.map((item, index) => {
             const gone = item.action === "removed";
+            const Icon = gone ? Ban : Flag;
             return (
               <li
                 key={index}
-                className={`space-y-2 rounded-lg border p-4 ${
-                  gone ? "border-red-400/30 bg-red-400/5" : "border-amber-400/30 bg-amber-400/5"
+                className={`space-y-2 rounded-r-lg border-l-2 px-4 py-3 ${
+                  gone ? "border-destructive bg-destructive/6" : "border-warning bg-warning/6"
                 }`}
               >
-                <p className="flex flex-wrap items-center gap-2">
-                  <ShieldAlert
-                    aria-hidden
-                    className={`size-4 ${gone ? "text-red-400" : "text-amber-400"}`}
-                  />
-                  <span className="mr-1 text-sm font-semibold">
+                <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span
+                    className={`flex items-center gap-2 text-sm font-semibold ${
+                      gone ? "text-destructive" : "text-warning"
+                    }`}
+                  >
+                    <Icon aria-hidden className="size-4" />
                     {gone ? "Removed before the agent" : "Flagged, still reaches the agent"}
                   </span>
-                  <Badge tone={gone ? "bad" : "warn"}>{item.rule}</Badge>
-                  <Badge>in {item.location}</Badge>
+                  <span className="font-mono text-xs text-subtle">
+                    rule {item.rule}, in {item.location}
+                  </span>
                 </p>
-                <code className="block font-mono text-[13px] leading-5 break-words text-muted-foreground">
+                <code
+                  className={`block font-mono text-[13px] leading-6 break-words text-muted-foreground ${
+                    gone ? "line-through decoration-destructive/70" : ""
+                  }`}
+                >
                   {item.excerpt}
                 </code>
               </li>
@@ -192,18 +269,37 @@ export function ScreeningPanel({
           })}
         </ul>
       )}
-      {screening.detections.length > 0 && (
-        <Caveat>
-          The excerpts are shown to you only. Removed text is left out of what inspect and open give
-          an agent; flagged text is not.
-        </Caveat>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-r-lg border-l-2 border-evidence bg-evidence/6 px-4 py-3">
+        <p className="flex items-center gap-2 text-sm font-semibold text-evidence">
+          <FileCheck aria-hidden className="size-4" />
+          Preserved
+        </p>
+        <p className="text-[13px] text-muted-foreground">
+          {screened} characters pass to the agent. Open a section to read them.
+        </p>
+      </div>
+      {demonstration && (
+        <p className="text-[13px]">
+          <Link href="/compare" className="inline-flex items-center gap-2 rounded text-evidence underline underline-offset-4">
+            <FileSearch aria-hidden className="size-3.5" />
+            See original and screened text side by side
+          </Link>
+        </p>
       )}
-      <Caveat>
-        A heuristic screen, not complete protection against prompt injection. No findings does not
-        mean the page is safe.
-      </Caveat>
+      <div className="space-y-2">
+        {screening.detections.length > 0 && (
+          <Caveat>
+            The excerpts are shown to you only. Removed text is left out of what inspect and open
+            give an agent; flagged text is not.
+          </Caveat>
+        )}
+        <Caveat>
+          A heuristic screen, not complete protection against prompt injection. No findings does not
+          mean the page is safe.
+        </Caveat>
+      </div>
       {screening.detections.length > 0 && (
-        <Button variant="outline" className="h-10 px-4" disabled={disabled} onClick={onPreview}>
+        <Button variant="outline" disabled={disabled} onClick={onPreview}>
           Preview a GitHub report
         </Button>
       )}
@@ -219,24 +315,28 @@ export function ScreeningPanel({
   );
 }
 
-export function OpenPanel({ section }: { section: Section }) {
+export function OpenPanel({ section, noted }: { section: Section; noted: string[] }) {
   return (
     <Panel
       number={4}
       title={`Open: ${section.heading || "text before the first heading"}`}
       aside={<Badge>{section.chars} chars</Badge>}
     >
-      {section.warnings.map((warning) => (
-        <Notice key={warning}>{warning}</Notice>
-      ))}
-      <div className="overflow-hidden rounded-lg border border-border">
-        <p className="border-b border-border bg-muted px-4 py-2 text-[13px] font-medium">
+      {section.warnings
+        .filter((warning) => !noted.includes(warning))
+        .map((warning) => (
+          <Notice key={warning} quiet>
+            {warning}
+          </Notice>
+        ))}
+      <figure className="overflow-hidden rounded-lg border border-border bg-well">
+        <figcaption className="flex items-center gap-2 border-b border-border px-4 py-2 font-mono text-[11px] tracking-wide text-subtle uppercase">
           Untrusted page text, as an agent receives it
-        </p>
-        <pre className="max-h-96 overflow-auto bg-well p-4 font-mono text-sm leading-7 break-words whitespace-pre-wrap">
+        </figcaption>
+        <pre className="max-h-96 overflow-auto p-4 font-mono text-[13px] leading-7 break-words whitespace-pre-wrap">
           {section.content}
         </pre>
-      </div>
+      </figure>
     </Panel>
   );
 }

@@ -35,6 +35,6 @@ export async function api<T>(
     if (!response.ok) return { ok: false, error: data?.error?.message ?? "The request failed." };
     return { ok: true, data: data as T };
   } catch {
-    return { ok: false, error: "The API did not answer." };
+    return { ok: false, error: "The API did not answer. Check that it is still running." };
   }
 }
