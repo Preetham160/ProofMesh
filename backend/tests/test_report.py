@@ -127,3 +127,52 @@ def test_a_report_on_a_live_page_is_not_called_a_test(make):
 
     assert draft["title"] == "[ProofMesh] Planted instructions found on shop.example.org"
     assert "test report" not in draft["body"] and "fictional" not in draft["body"]
+
+
+def read_back(title: str, body: str) -> list[str]:
+    return ran("GITHUB_GET_AN_ISSUE", {"data": {"html_url": ISSUE, "title": title, "body": body}})
+
+
+@pytest.mark.parametrize(("changed", "verified"), [(False, True), (True, False)])
+def test_a_created_issue_is_read_back_and_compared(make, changed, verified):
+    reporter, produck = make(GITHUB_SEARCH_ISSUES=[NONE_FOUND], GITHUB_CREATE_AN_ISSUE=[CREATED])
+    draft = reporter.preview(URL)["draft"]
+    body = draft["body"].replace("\n", "\r\n") + ("\nedited" if changed else "")
+    produck.replies["GITHUB_GET_AN_ISSUE"] = [read_back(draft["title"], body)]
+
+    answer = reporter.create(URL, draft["fingerprint"])
+
+    assert (answer["status"], answer["verified"]) == ("created", verified)
+    assert produck.calls[-1] == (
+        "GITHUB_GET_AN_ISSUE",
+        {"owner": "someone", "repo": "project", "issue_number": 7},
+    )
+
+
+def test_an_issue_that_cannot_be_read_back_is_not_called_verified_or_filed_again(make):
+    reporter, produck = make(GITHUB_SEARCH_ISSUES=[NONE_FOUND], GITHUB_CREATE_AN_ISSUE=[CREATED])
+    fingerprint = reporter.preview(URL)["draft"]["fingerprint"]
+
+    first = reporter.create(URL, fingerprint)  # the fake has no reply for the read
+
+    assert (first["status"], first["verified"]) == ("created", None)
+    assert reporter.create(URL, fingerprint)["status"] == "duplicate"
+    assert produck.tools_called().count("GITHUB_CREATE_AN_ISSUE") == 1
+
+
+def test_every_github_call_of_a_report_is_recorded(make):
+    reporter, produck = make(GITHUB_SEARCH_ISSUES=[NONE_FOUND], GITHUB_CREATE_AN_ISSUE=[CREATED])
+
+    preview, _ = reporter.recorded_preview(URL, "api")
+    reporter.create(URL, preview["draft"]["fingerprint"])
+
+    stored = [
+        step["service"] for op in reversed(reporter.service.operations()) for step in op["steps"]
+    ]
+    assert stored == produck.tools_called()
+    assert stored == [
+        "GITHUB_SEARCH_ISSUES",
+        "GITHUB_SEARCH_ISSUES",
+        "GITHUB_CREATE_AN_ISSUE",
+        "GITHUB_GET_AN_ISSUE",
+    ]

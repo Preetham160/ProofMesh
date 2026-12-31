@@ -79,6 +79,11 @@ page="$(curl -fsS --max-time 10 "http://127.0.0.1:${WEB_PORT}/")"
 grep -q "FTS5 ready" <<<"$page" || fail "page does not show the live database status"
 echo "web  page shows live status: FTS5 ready"
 
+compare="$(curl -fsS --max-time 30 "http://127.0.0.1:${WEB_PORT}/compare?case=white-text")"
+grep -q "ProofMesh does not" <<<"$compare" || fail "the comparison page shows no result"
+grep -q "computed now, on this machine" <<<"$compare" || fail "the comparison is not labelled"
+echo "web  comparison page: planted text reaches ordinary search only"
+
 # With the API gone, the page must say so and not keep showing a healthy state.
 kill "${pids[0]}" && wait "${pids[0]}" 2>/dev/null || true
 pids=("$web_pid")

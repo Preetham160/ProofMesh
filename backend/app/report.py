@@ -60,6 +60,11 @@ def matching_issues(data: dict) -> list:
     raise ServiceError("invalid_response", "The search reply holds no list of issues.")
 
 
+def same_text(one: str, other: str) -> bool:
+    """Equal apart from line endings and outer blank space, which GitHub may change."""
+    return one.replace("\r\n", "\n").strip() == other.replace("\r\n", "\n").strip()
+
+
 def issue_url(data: dict) -> str | None:
     for _, value in nested(data):
         if isinstance(value, str) and ISSUE_URL.fullmatch(value):
@@ -138,18 +143,33 @@ class Reporter:
         status, existing, detail = self._check(draft["fingerprint"], trace)
         return {"status": status, "draft": draft, "existing": existing, "detail": detail}
 
+    def recorded_preview(self, url: str, actor: str) -> tuple[dict, list[dict]]:
+        """A preview, with any GitHub call it made stored like every other external call."""
+        trace = Trace("report_check", actor, {"url": url})
+        preview = self.preview(url, trace)
+        if trace.steps:
+            self._record(trace, preview["status"], {})
+        return preview, trace.steps
+
+    def _record(self, trace: Trace, outcome: str, summary: dict) -> None:
+        with Session(self.service.engine) as session:
+            trace.save(session, outcome, summary)
+
     def create(self, url: str, approval: str, actor: str = "api") -> dict:
         with _one_write_at_a_time:
-            preview = self.preview(url)
-            if preview["status"] != "ready":
-                return preview
+            trace = Trace("report", actor, {"url": url, "repo": self.repo})
+            preview = self.preview(url, trace)
             draft = preview["draft"]
-            if approval != draft["fingerprint"]:
-                return preview | {
+            if preview["status"] == "ready" and approval != draft["fingerprint"]:
+                preview |= {
                     "status": "approval_required",
                     "detail": "The approval does not match this finding. Preview it again.",
                 }
-            return preview | self._write(draft, actor)
+            if preview["status"] != "ready":
+                if trace.steps:
+                    self._record(trace, preview["status"], {})
+                return preview
+            return preview | self._write(draft, trace)
 
     def _check(
         self, fingerprint: str, trace: Trace | None = None
@@ -194,11 +214,12 @@ class Reporter:
                     return row.summary.get("issue") or "filed"
         return None
 
-    def _write(self, draft: dict, actor: str) -> dict:
+    def _write(self, draft: dict, trace: Trace) -> dict:
         fingerprint = draft["fingerprint"]
-        trace = Trace("report", actor, {"repo": self.repo, "fingerprint": fingerprint})
+        trace.request["fingerprint"] = fingerprint
         owner, repo = self.repo.split("/")
-        status, issue, detail = "failed", None, ""
+        status, issue, detail, verified = "failed", None, "", None
+        started = time.monotonic()
         try:
             with self.service.produck() as produck:
                 data = produck.run(
@@ -207,23 +228,66 @@ class Reporter:
                 )
             issue = issue_url(data)
             status = "created" if issue else "unconfirmed"
-            trace.step("report", "github", "produck", "ok", service="GITHUB_CREATE_AN_ISSUE")
+            trace.step(
+                "report", "github", "produck", "ok",
+                service="GITHUB_CREATE_AN_ISSUE", started=started,
+            )  # fmt: skip
         except ServiceError as error:
             detail = error.message
             trace.step(
                 "report", "github", "produck", error.kind,
-                service="GITHUB_CREATE_AN_ISSUE", detail=error.message,
+                service="GITHUB_CREATE_AN_ISSUE", started=started, detail=error.message,
             )  # fmt: skip
             if error.kind in UNCLEAR:
                 status = "unconfirmed"
         if status == "unconfirmed":
             try:
-                if found := self._search(fingerprint):
+                if found := self._search(fingerprint, trace):
                     status, issue = "created", issue_url({"items": found})
             except ServiceError:
                 pass
             if status == "unconfirmed":
                 detail = "No clear answer. Check the repository before trying again."
-        with Session(self.service.engine) as session:
-            trace.save(session, status, {"fingerprint": fingerprint, "issue": issue})
-        return {"status": status, "existing": issue, "detail": detail}
+        if status == "created" and issue:
+            verified, detail = self.verify(draft, issue, trace)
+        self._record(
+            trace, status, {"fingerprint": fingerprint, "issue": issue, "verified": verified}
+        )
+        return {"status": status, "existing": issue, "detail": detail, "verified": verified}
+
+    def verify(self, draft: dict, issue: str, trace: Trace) -> tuple[bool | None, str]:
+        """Reads the issue back. True if it says what was approved, False if it does not,
+        None if it could not be read, which is not the same as wrong."""
+        owner, repo, _, number = urlsplit(issue).path.strip("/").split("/")
+        if f"{owner}/{repo}".lower() != self.repo.lower():
+            return False, "The issue reported as created is in another repository. Check it."
+        started, outcome, detail = time.monotonic(), "ok", ""
+        try:
+            with self.service.produck() as produck:
+                data = produck.run(
+                    "GITHUB_GET_AN_ISSUE",
+                    {"owner": owner, "repo": repo, "issue_number": int(number)},
+                )
+            found = next(
+                (
+                    value
+                    for _, value in nested({"reply": data})
+                    if isinstance(value, dict) and {"title", "body"} <= value.keys()
+                ),
+                None,
+            )
+            if found is None:
+                raise ServiceError("invalid_response", "The reply holds no issue.")
+        except ServiceError as error:
+            outcome, detail = error.kind, error.message
+            return None, f"Created, but it could not be read back ({error.kind}). Check it."
+        finally:
+            trace.step(
+                "report", "github", "produck", outcome,
+                service="GITHUB_GET_AN_ISSUE", started=started, detail=detail,
+            )  # fmt: skip
+        if same_text(str(found["title"]), draft["title"]) and same_text(
+            str(found["body"]), draft["body"]
+        ):
+            return True, "Read back from GitHub: title and body match the approved draft."
+        return False, "Read back from GitHub, but it differs from the approved draft. Check it."

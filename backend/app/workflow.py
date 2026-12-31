@@ -8,12 +8,9 @@ outside this machine: the report stage stops at a draft that a person has to app
 import time
 from collections.abc import Iterator
 
-from sqlalchemy.orm import Session
-
 from app.engine.search import SliceNotFound
 from app.report import Reporter
 from app.service import ProofMesh
-from app.trace import Trace
 
 ACTOR = "workflow"
 MAX_PAGES = 2  # pages read
@@ -124,17 +121,13 @@ def report_stages(service: ProofMesh, pages: list[dict], stages: list[dict]) -> 
     for page in pages:
         if not (page["removed"] or page["flagged"]):
             continue
-        trace = Trace("report_check", ACTOR, {"url": page["url"]})
-        preview = reporter.preview(page["url"], trace)
+        preview, steps = reporter.recorded_preview(page["url"], ACTOR)
         if preview["status"] == "nothing_to_report":
             continue
-        if trace.steps:
-            with Session(service.engine) as session:
-                trace.save(session, preview["status"], {})
         detail = preview["detail"] or "Draft ready. Nothing is filed until you approve it."
-        if not trace.steps:
+        if not steps:
             detail = f"{detail} No GitHub call was made."
-        stages.append(stage("report", preview["status"], detail, trace.steps, page["url"]))
+        stages.append(stage("report", preview["status"], detail, steps, page["url"]))
         reports.append(preview | {"url": page["url"]})
     if not reports:
         stages.append(

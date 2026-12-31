@@ -47,6 +47,7 @@ def test_an_expected_passage_that_is_not_on_the_page_is_not_counted(database_url
 
 def test_the_recorded_measurement_is_served_as_written(database_url, tmp_path, monkeypatch):
     monkeypatch.setattr(search_api, "BENCH_DIR", tmp_path)
+    monkeypatch.setattr(search_api, "RECORDS_DIR", tmp_path / "none")
     app = create_app(test_settings(database_url))
     with api_client(app) as client:
         assert client.get("/v1/measure").json() == {"record": None}

@@ -14,6 +14,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 from app.agent import AgentUnavailable, run_agent
+from app.compare import DEFAULT_CASE, UnknownCase, compare
 from app.config import REPO_ROOT
 from app.engine.search import SliceNotFound
 from app.report import Reporter
@@ -22,6 +23,8 @@ from app.workflow import investigate
 
 bearer = HTTPBearer(auto_error=False)
 BENCH_DIR = REPO_ROOT / "data"
+# Copies of saved results that ship with the repository, so a fresh clone can show them.
+RECORDS_DIR = REPO_ROOT / "docs" / "benchmarks" / "records"
 BENCH_SPLITS = ("dev", "external", "holdout")
 
 
@@ -36,6 +39,16 @@ def require_token(
 
 
 router = APIRouter(prefix="/v1", tags=["search"], dependencies=[Depends(require_token)])
+
+
+def saved_record(name: str) -> dict | None:
+    """A saved result: this machine's own run if it has one, else the committed copy."""
+    for folder in (BENCH_DIR, RECORDS_DIR):
+        try:
+            return json.loads((folder / f"{name}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+    return None
 
 
 def service(request: Request) -> ProofMesh:
@@ -102,6 +115,15 @@ def screening(body: UrlRequest, search: ProofMesh = Depends(service)) -> dict:
     return search.screening(body.url)
 
 
+@router.get("/compare")
+def comparison(case: str = DEFAULT_CASE) -> dict:
+    """Ordinary extraction beside ProofMesh on a demonstration page. For people, not agents."""
+    try:
+        return compare(case)
+    except UnknownCase as error:
+        raise HTTPException(404, "There is no demonstration page with that key.") from error
+
+
 @router.get("/services")
 def services(search: ProofMesh = Depends(service)) -> dict:
     return search.services()
@@ -119,29 +141,19 @@ def reliability(search: ProofMesh = Depends(service)) -> dict:
 
 @router.get("/benchmark")
 def benchmark() -> dict:
-    """Recorded results, as written by the last `python -m app.bench` of each split."""
-    recorded = {}
-    for split in BENCH_SPLITS:
-        path = BENCH_DIR / f"bench-{split}.json"
-        try:
-            recorded[split] = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            recorded[split] = None
-    return recorded
+    """Recorded results, as written by `python -m app.bench` for each split."""
+    return {split: saved_record(f"bench-{split}") for split in BENCH_SPLITS}
 
 
 @router.get("/measure")
 def measure() -> dict:
-    """The record written by the last `python -m app.measure`, or null if there is none."""
-    try:
-        return {"record": json.loads((BENCH_DIR / "measure.json").read_text(encoding="utf-8"))}
-    except (OSError, ValueError):
-        return {"record": None}
+    """The record written by `python -m app.measure`, or null if there is none."""
+    return {"record": saved_record("measure")}
 
 
 @router.post("/reports/preview")
 def preview_report(body: UrlRequest, search: ProofMesh = Depends(service)) -> dict:
-    return Reporter(search).preview(body.url)
+    return Reporter(search).recorded_preview(body.url, "api")[0]
 
 
 @router.post("/reports")
