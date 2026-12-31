@@ -17,6 +17,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from app import claims
 from app.citations import check, read_output
 from app.config import Settings
 from app.service import ProofMesh
@@ -28,9 +29,13 @@ MAX_BUDGET_USD = "0.50"
 TOOLS = ("mcp__proofmesh__find", "mcp__proofmesh__inspect", "mcp__proofmesh__open")
 SYSTEM_PROMPT = (
     "You are a research assistant. Answer the question using only the search tools. Find "
-    "pages, inspect a promising one, open the sections you need, then answer in under 120 "
-    "words and give the full address of each page you relied on. Cite only pages you opened. "
-    "If the tools warn about a page, say so. Reply in plain text, without Markdown."
+    "pages, inspect a promising one and open the sections you need. Reply in plain text, "
+    "without Markdown, as at most four claims. Write each claim as three lines:\n"
+    "CLAIM: one short sentence in your own words\n"
+    "QUOTE: one whole sentence copied exactly from a section you opened, that backs the claim\n"
+    "SOURCE: the full address of that page\n"
+    "Leave out anything you cannot quote. Put anything else, such as a warning the tools gave "
+    "about a page or that you found no answer, on lines starting NOTE:."
 )
 
 _one_run_at_a_time = threading.Lock()
@@ -82,10 +87,9 @@ def result_text(content) -> str:
 
 
 def read_stream(lines: str) -> dict:
-    """The answer, the tools called, the usage reported and where each citation came from.
+    """The answer, the tools called, the usage reported, and what backs the answer.
 
-    What the tools returned is used to check the citations and then dropped: the stored
-    record of a run holds no page text.
+    What the tools returned is used to check citations and quotes and then dropped.
     """
     run = {"status": "error", "answer": "", "model": None, "tool_calls": [], "tools": []}
     pending: dict[str, str] = {}
@@ -133,6 +137,7 @@ def read_stream(lines: str) -> dict:
             run["output_tokens"] = usage.get("output_tokens")
             run["cost_usd"] = event.get("total_cost_usd")
     run["citations"] = check(run["answer"], results)
+    run["claims"] = claims.check(run["answer"], results)
     return run
 
 
@@ -171,8 +176,11 @@ def run_agent(service: ProofMesh, question: str, scope: str, actor: str = "api")
             "agent", "Claude Code", "mcp", run["status"], started=started, service="claude -p",
             tool_calls=len(run["tool_calls"]),
         )  # fmt: skip
+        answer, checked = claims.without_page_text(run["answer"], run["claims"])
         with Session(service.engine) as session:
-            run["operation_id"] = trace.save(session, run["status"], run.copy())
+            run["operation_id"] = trace.save(
+                session, run["status"], run | {"answer": answer, "claims": checked}
+            )
         return run
     finally:
         _one_run_at_a_time.release()

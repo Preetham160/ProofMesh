@@ -1,4 +1,4 @@
-.PHONY: setup migrate seed dev test bench bench-external bench-holdout lint build smoke check
+.PHONY: setup migrate seed dev test bench bench-external bench-holdout measure lint build smoke check
 
 setup:
 	cd backend && uv sync
@@ -27,6 +27,10 @@ bench-external:
 # Only after the defences are frozen.
 bench-holdout:
 	cd backend && .venv/bin/python -m app.bench --split holdout
+
+# Size of what an agent is handed, on six public RFC pages. Needs the network.
+measure:
+	cd backend && .venv/bin/python -m app.measure
 
 lint:
 	cd web && npm run lint && npm run typecheck

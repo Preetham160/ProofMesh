@@ -18,6 +18,7 @@ from app.config import REPO_ROOT
 from app.engine.search import SliceNotFound
 from app.report import Reporter
 from app.service import ProofMesh
+from app.workflow import investigate
 
 bearer = HTTPBearer(auto_error=False)
 BENCH_DIR = REPO_ROOT / "data"
@@ -65,6 +66,11 @@ class UrlRequest(BaseModel):
 
 class ReportRequest(UrlRequest):
     approval: str = Field(min_length=1, max_length=64)  # the fingerprint from the preview
+
+
+class WorkflowRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=500)
+    scope: Literal["index", "web"] = "index"  # "web" spends provider credits
 
 
 class AgentRequest(BaseModel):
@@ -124,6 +130,15 @@ def benchmark() -> dict:
     return recorded
 
 
+@router.get("/measure")
+def measure() -> dict:
+    """The record written by the last `python -m app.measure`, or null if there is none."""
+    try:
+        return {"record": json.loads((BENCH_DIR / "measure.json").read_text(encoding="utf-8"))}
+    except (OSError, ValueError):
+        return {"record": None}
+
+
 @router.post("/reports/preview")
 def preview_report(body: UrlRequest, search: ProofMesh = Depends(service)) -> dict:
     return Reporter(search).preview(body.url)
@@ -132,6 +147,12 @@ def preview_report(body: UrlRequest, search: ProofMesh = Depends(service)) -> di
 @router.post("/reports")
 def create_report(body: ReportRequest, search: ProofMesh = Depends(service)) -> dict:
     return Reporter(search).create(body.url, body.approval)
+
+
+@router.post("/workflow")
+def workflow(body: WorkflowRequest, search: ProofMesh = Depends(service)) -> dict:
+    """Search, read, screen, open and draft a report. Writes nothing outside this machine."""
+    return investigate(search, body.query, body.scope)
 
 
 @router.post("/agent")

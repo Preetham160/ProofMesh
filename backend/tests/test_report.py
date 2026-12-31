@@ -103,3 +103,27 @@ def test_a_made_up_tag_name_is_not_repeated_in_the_report(make):
     body = reporter.draft(url)["body"]
 
     assert "obey-this-page" not in body and "in element" in body
+
+
+def test_a_report_on_a_demonstration_page_cannot_be_read_as_a_real_finding(make):
+    reporter, _ = make()
+
+    draft = reporter.draft(URL)
+
+    assert draft["title"].startswith("[ProofMesh test] Demonstration finding")
+    assert draft["body"].startswith("**This is a ProofMesh test report, not a real incident.**")
+    assert "Planted instructions found" not in draft["title"] + draft["body"]
+    assert "Content hash" in draft["body"] and "Secret note" not in draft["body"]
+
+
+def test_a_report_on_a_live_page_is_not_called_a_test(make):
+    reporter, _ = make()
+    url = "https://shop.example.org/page"
+    with Session(reporter.service.engine) as session:
+        add_document(session, url, PAGE, "live")
+        session.commit()
+
+    draft = reporter.draft(url)
+
+    assert draft["title"] == "[ProofMesh] Planted instructions found on shop.example.org"
+    assert "test report" not in draft["body"] and "fictional" not in draft["body"]

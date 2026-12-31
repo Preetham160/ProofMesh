@@ -369,6 +369,11 @@ class ProofMesh:
                 for row in rows
             ]
 
+    def steps_of(self, operation_id: int) -> list[dict]:
+        with Session(self.engine) as session:
+            row = session.get(Operation, operation_id)
+            return row.steps if row else []
+
     def reliability(self) -> dict:
         """Counted from stored traces. Simulated failures are counted apart from real ones."""
         providers: dict[str, Counter] = {}

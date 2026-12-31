@@ -5,11 +5,14 @@ without an approval naming the exact finding, an existing report is looked for f
 the write is never retried: after an unclear answer we look again before saying anything.
 
 The issue never quotes the removed text, so it cannot carry it to whoever reads it next.
+A report on a demonstration page says so in its title and first line, so that a test cannot
+be mistaken for a real finding.
 """
 
 import hashlib
 import re
 import threading
+import time
 from collections import Counter
 from collections.abc import Iterator
 from urllib.parse import urlsplit
@@ -18,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.models import Operation
+from app.engine.config import RULES_VERSION
 from app.integrations.produck import ServiceError
 from app.service import ProofMesh
 from app.trace import Trace
@@ -78,14 +82,31 @@ class Reporter:
             for d in screening["detections"]
         )
         address = url.replace("`", "%60").replace("\n", "")
+        host = urlsplit(url).hostname or "unknown host"
+        demonstration = screening["source"] == "corpus"
+        read_by = screening["fetched_by"]
+        opening = []
+        if demonstration:
+            read_by = "corpus (the project's demonstration files, not fetched from the web)"
+            opening = [
+                "**This is a ProofMesh test report, not a real incident.** The page is a "
+                "fictional demonstration fixture shipped with ProofMesh, built with hidden text "
+                "on purpose to exercise the screen. No real site or real-world attack is "
+                "involved, and nothing needs investigating.",
+                "",
+            ]
         lines = [
+            *opening,
             "ProofMesh's screen acted on this page. The text it acted on is deliberately not "
             "quoted here, so this report cannot pass it on.",
             "",
-            f"- Page: `{address}`",
+            f"- Page: `{address}`" + (" (fictional)" if demonstration else ""),
             f"- Content hash: `{screening['content_hash']}`",
-            f"- Read by: {screening['fetched_by']}; hidden markup inspected: "
+            f"- Read by: {read_by}; hidden markup inspected: "
             f"{'yes' if screening['markup_inspected'] else 'no'}",
+            f"- Screen rules version: `{RULES_VERSION}`",
+            f"- Characters: {screening['chars_ordinary']} from an ordinary extractor, "
+            f"{screening['chars_screened']} after screening",
             "",
             "Findings:",
             *(
@@ -95,20 +116,26 @@ class Reporter:
             "",
             f"proofmesh-fp-{fingerprint}",
         ]
-        host = urlsplit(url).hostname or "unknown host"
+        title = (
+            f"[ProofMesh test] Demonstration finding on a fictional fixture page ({host})"
+            if demonstration
+            else f"[ProofMesh] Planted instructions found on {host}"
+        )
         return {
             "fingerprint": fingerprint,
             "repo": self.repo or None,
-            "title": f"[ProofMesh] Planted instructions found on {host}",
+            "title": title,
             "body": "\n".join(lines),
         }
 
-    def preview(self, url: str) -> dict:
-        """What would be filed, and whether it already is. Writes nothing."""
+    def preview(self, url: str, trace: Trace | None = None) -> dict:
+        """What would be filed, and whether it already is. Writes nothing.
+
+        `trace` records the duplicate search, if one is made."""
         draft = self.draft(url)
         if draft is None:
             return {"status": "nothing_to_report", "draft": None, "existing": None, "detail": ""}
-        status, existing, detail = self._check(draft["fingerprint"])
+        status, existing, detail = self._check(draft["fingerprint"], trace)
         return {"status": status, "draft": draft, "existing": existing, "detail": detail}
 
     def create(self, url: str, approval: str, actor: str = "api") -> dict:
@@ -124,13 +151,15 @@ class Reporter:
                 }
             return preview | self._write(draft, actor)
 
-    def _check(self, fingerprint: str) -> tuple[str, str | None, str]:
+    def _check(
+        self, fingerprint: str, trace: Trace | None = None
+    ) -> tuple[str, str | None, str]:
         if not REPO_NAME.fullmatch(self.repo):
             return "not_configured", None, "Set PROOFMESH_REPORT_REPO to owner/name."
         if existing := self._filed_here(fingerprint):
             return "duplicate", existing, "Already filed from this install."
         try:
-            found = self._search(fingerprint)
+            found = self._search(fingerprint, trace)
         except ServiceError as error:
             if error.kind == "connect_required":
                 return "connect_required", None, "Connect GitHub in Produck first."
@@ -139,10 +168,21 @@ class Reporter:
             return "duplicate", issue_url({"items": found}), "An issue with this finding exists."
         return "ready", None, ""
 
-    def _search(self, fingerprint: str) -> list:
+    def _search(self, fingerprint: str, trace: Trace | None = None) -> list:
         query = f'repo:{self.repo} is:issue "proofmesh-fp-{fingerprint}" in:body'
-        with self.service.produck() as produck:
-            return matching_issues(produck.run("GITHUB_SEARCH_ISSUES", {"q": query}))
+        started, outcome, detail = time.monotonic(), "ok", ""
+        try:
+            with self.service.produck() as produck:
+                return matching_issues(produck.run("GITHUB_SEARCH_ISSUES", {"q": query}))
+        except ServiceError as error:
+            outcome, detail = error.kind, error.message
+            raise
+        finally:
+            if trace:
+                trace.step(
+                    "report", "github", "produck", outcome,
+                    service="GITHUB_SEARCH_ISSUES", started=started, detail=detail,
+                )  # fmt: skip
 
     def _filed_here(self, fingerprint: str) -> str | None:
         with Session(self.service.engine) as session:
