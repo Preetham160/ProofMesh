@@ -150,3 +150,40 @@ Investigated 31 Dec, read-only, printing no captured values.
   `backend/tests/test_sanitize.py`: a sample hidden instruction, not a credential.
 - So the refusal was a false positive. We did not edit the trace, rename to evade it, or
   submit it again. No workflow is saved for ProofMesh, so no definition holds anything.
+
+## Readiness pass (31 Dec 2026, about 20:30 to 21:30 IST)
+
+- Saved workflows: searched; the four are about simulation projects and none fits.
+- Network search: one service query returned no services, so it was planned without one.
+- `produck_list_connections`: GitHub connected.
+- `produck_find_app_tools` (read-only): `GITHUB_GET_AN_ISSUE` exists and is connected.
+- From ProofMesh's code, on a new database: `GITHUB_SEARCH_ISSUES` found the existing
+  demonstration issue (2.5 s) and `GITHUB_GET_AN_ISSUE` read it back (2.1 s); title and body
+  matched the draft. Nothing was written.
+- Browser rehearsal from the web app: further read-only GitHub searches, and one live-web run
+  with Tavily's failure simulated: `PARALLEL_SEARCH_WEB` succeeded (3.1 s), `FIRECRAWL_SCRAPE`
+  was cut off by Produck's size limit on both pages, and ProofMesh's own fetcher (not a Produck
+  call) read them. Credits spent are not reported.
+- No issue was created.
+
+## Visual redesign (31 Dec 2026, about 21:00 to 21:20 IST)
+
+- Saved workflows searched (the same four, none fits); one network service query returned no
+  services. Planned without one.
+- Browser checks from the web app made read-only GitHub duplicate searches and one live-web run
+  with Tavily's failure simulated (`PARALLEL_SEARCH_WEB` ok; `FIRECRAWL_SCRAPE` truncated;
+  direct fetch, not a Produck call, ok).
+- One workflow run had both `GITHUB_SEARCH_ISSUES` calls time out at 25 s. The app marked the
+  drafts "Cannot be filed". Later runs succeeded. No issue was created.
+
+## Final polish and rehearsal (31 Dec 2026)
+
+- `produck_list_connections`: GitHub connected.
+- The complete timed run made three read-only `GITHUB_SEARCH_ISSUES` calls (all ok), one
+  `PARALLEL_SEARCH_WEB` (ok) and two `FIRECRAWL_SCRAPE` (both truncated). Tavily's failure was
+  simulated, so it was not called. The two direct fetches are not Produck calls.
+- A first attempt stopped matching the script at the workflow row: the test driver pressed the
+  button before the page had changed. It also made read-only calls; the run was repeated in full.
+- The Reliability page once reported "Produck unreachable"; a reload showed it linked.
+- The run's stored operations hold no `GITHUB_CREATE_AN_ISSUE` call, and the report repository
+  still lists only issue #1.

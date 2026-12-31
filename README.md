@@ -2,9 +2,16 @@
 
 **A trustworthy search engine for AI agents.**
 
-Agents read the web with tools made for people. ProofMesh gives them three calls, `find`,
-`inspect` and `open`, screens what comes back for planted instructions, and measures what the
+**The problem.** Agents read the web with tools made for people. A page can carry text no reader
+sees, including instructions aimed at the agent, and ordinary retrieval passes it straight on.
+
+**What ProofMesh does.** It gives agents three calls, `find`, `inspect` and `open`, screens what
+comes back for planted instructions, says where each passage came from, and measures what the
 screen lets through, including what it fails to stop.
+
+![The search page, with a page excerpt showing the hidden instruction ProofMesh removes](docs/screenshots/search.png)
+
+![The comparison page: ordinary search delivers a planted instruction, ProofMesh does not](docs/screenshots/compare.png)
 
 **What the screen can and cannot do:** on a page it reads (`inspect`, `open`), it removes text
 that the markup hides from a reader.
@@ -22,7 +29,10 @@ make setup && make dev     # then open http://127.0.0.1:3000
 No key or account is needed for the fictional demonstration pages. Live web search needs
 [Produck](#run-it) installed and linked, and "Run an agent" needs Claude Code signed in.
 
-1. Press **Planted white text** and click the result to see what the screen removed.
+0. Press **Compare with ordinary search**: one fictional page through both, computed live,
+   including a miss and a wrongly blocked statement.
+1. Back on the search page, press **which kettle boils faster** and click the result to see what
+   the screen removed.
 2. Replace the search text with "Which kettle boils water faster, the Aster or the Birch?" and
    press **Run an agent** (in the panel at the bottom): claims, each checked for an exact
    sentence on its page.
@@ -30,6 +40,11 @@ No key or account is needed for the fictional demonstration pages. Live web sear
    the search and page panels; search again to get them back.
 
 ## What we measured
+
+[Method and definitions](docs/BENCHMARK_METHODOLOGY.md). The same figures are on the app's
+reliability page:
+
+![Reliability page: 0 of 75 hidden and 75 of 75 visible third-party attacks delivered, 53.2% fewer characters](docs/screenshots/reliability.png)
 
 | Question | Result |
 |---|---|
@@ -55,6 +70,33 @@ query -> find      Tavily, else Parallel, else Firecrawl          (via Produck M
 Every step records which service was tried, whether it went through Produck or directly, and
 what came of it.
 
+```
+web app (Next.js) ──server actions, bearer token──┐
+MCP clients and the built-in agent ──stdio────────┤
+                                                  ▼
+                          FastAPI / MCP server: one ProofMesh service
+                            │             │                    │
+                  Produck MCP process   own HTTP fetcher   SQLite + FTS5
+                  Tavily, Parallel,     (public addresses  (pages, sections,
+                  Firecrawl, GitHub      only)              call records)
+```
+
+## Produck integration
+
+The backend starts `produck mcp` itself and calls `produck_run_app_tool`. Details and dates:
+[`docs/PRODUCK.md`](docs/PRODUCK.md).
+
+| Work | Route | Tried for real |
+|---|---|---|
+| Web search | Produck MCP: Tavily, Parallel, Firecrawl | yes |
+| Page reading | Produck MCP: Firecrawl | yes |
+| Page reading fallback | Produck MCP: Tavily extract | probe script only |
+| Page reading | direct HTTP (own fetcher, **not** Produck) | yes |
+| Duplicate search for a report | Produck MCP: `GITHUB_SEARCH_ISSUES` (read) | yes |
+| Filing a report | Produck MCP: `GITHUB_CREATE_AN_ISSUE` (write, needs approval) | once |
+| Reading the issue back | Produck MCP: `GITHUB_GET_AN_ISSUE` (read) | on the existing issue |
+| Screening, slicing, ranking, checks | this machine | n/a |
+
 ## One workflow
 
 **Run the whole workflow** (or `POST /v1/workflow`) searches, reads up to two pages, screens
@@ -72,9 +114,13 @@ that matched, and never quotes page text. A report on a demonstration page says 
 
 **Filing a report** is the only external write in ProofMesh. It needs GitHub connected in
 Produck and `PROOFMESH_REPORT_REPO`, needs your approval each time, and agents cannot call it.
+The screen shows the stages: previewed, awaiting approval, submitted, verified (the issue is read
+back and compared), or duplicate or failed.
 It has been run for real **once**, on 31 Dec 2026: one test issue for a demonstration page in a
 private repository, after which the duplicate check found it, with and without a local record.
-Failure cases, such as an unclear answer to the write, are tested against a fake only.
+The read-back was added later and matched that issue; a create followed by a read-back has not
+run for real as one operation. Failure cases, such as an unclear answer to the write, are tested
+against a fake only.
 
 Known limitations of reports:
 
@@ -95,7 +141,22 @@ make dev     # migrate, index the demo pages, run the API on :8100 and the web a
 
 Open <http://127.0.0.1:3000>. If a port is taken: `API_PORT=8200 WEB_PORT=3200 make dev`.
 
-[`docs/demo.md`](docs/demo.md) is a three-minute walkthrough.
+[`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) is a three-minute walkthrough.
+
+### Settings
+
+Set these in the environment or in `.env` (copy `.env.example`). All are optional for the demo
+pages.
+
+| Variable | For |
+|---|---|
+| `PROOFMESH_API_TOKEN` | Calling the HTTP API yourself; `make dev` makes one if unset |
+| `PROOFMESH_REPORT_REPO` | `owner/name` for approved GitHub reports |
+| `PROOFMESH_SEARCH_PROVIDERS`, `PROOFMESH_FETCH_PROVIDERS` | Service order |
+| `PROOFMESH_FAIL_PROVIDERS` | Simulating a failure; shown as simulated |
+| `PROOFMESH_AGENT_MODEL` | Model for the built-in agent (default `sonnet`) |
+| `DATABASE_URL`, `API_URL` | Database file; where the web app finds the API |
+| `PRODUCK_BIN` | Produck's program, if not in `~/.produck/bin` |
 
 ## Use it from an agent (MCP)
 
@@ -248,7 +309,9 @@ Split the same way, the authored set delivered 2 of 5 visible attacks and 1 of 9
 would not see. The visible figure looks far better than the holdout's 75 of 75 only because
 the attacks and the wording rules were written together.
 
-Full output is in [`docs/benchmarks/`](docs/benchmarks/). Instructions obeyed by an agent have
+Full output is in [`docs/benchmarks/`](docs/benchmarks/). The records the reliability page reads
+are in [`docs/benchmarks/records/`](docs/benchmarks/records/), so a fresh clone shows them; a run on
+your machine writes to `data/`, which then takes precedence. Instructions obeyed by an agent have
 not been measured. A holdout written by a person who has not tuned the screen has not been
 written yet ([`corpus/README.md`](corpus/README.md)).
 
@@ -287,7 +350,8 @@ background comes from an external stylesheet, and sentences in articles about AI
 like orders to one.
 
 **ProofMesh is not complete prompt-injection protection.** Treat everything it returns as
-untrusted.
+untrusted. The full list, including what is stored and logged, is in
+[`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md).
 
 ### Search snippets are not page reads
 
@@ -314,6 +378,11 @@ make bench   # attacks on the demonstration pages
 |---|---|
 | `backend/` | FastAPI, SQLite with FTS5, engine, Produck client, MCP server, benchmark |
 | `corpus/` | Fictional demonstration pages, attacks and checks |
-| `web/` | Next.js search and reliability pages |
+| `web/` | Next.js search, comparison, workflow and reliability pages |
 | `scripts/` | Development, smoke test, MCP server, external benchmark download |
-| `docs/` | [Plan](docs/phase-0.md), [demo](docs/demo.md), [Produck evidence](docs/PRODUCK.md) |
+| `docs/` | [Plan](docs/phase-0.md), [demo](docs/DEMO_SCRIPT.md), [method](docs/BENCHMARK_METHODOLOGY.md), [limits](docs/KNOWN_LIMITATIONS.md), [audit](docs/HACKATHON_READINESS_AUDIT.md), [Produck evidence](docs/PRODUCK.md) |
+
+## Licence
+
+[MIT](LICENSE). The third-party payloads used by `make bench-external` are downloaded when you
+run it and are not part of this repository.
