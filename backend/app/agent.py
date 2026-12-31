@@ -176,11 +176,8 @@ def run_agent(service: ProofMesh, question: str, scope: str, actor: str = "api")
             "agent", "Claude Code", "mcp", run["status"], started=started, service="claude -p",
             tool_calls=len(run["tool_calls"]),
         )  # fmt: skip
-        answer, checked = claims.without_page_text(run["answer"], run["claims"])
         with Session(service.engine) as session:
-            run["operation_id"] = trace.save(
-                session, run["status"], run | {"answer": answer, "claims": checked}
-            )
+            run["operation_id"] = trace.save(session, run["status"], claims.without_page_text(run))
         return run
     finally:
         _one_run_at_a_time.release()

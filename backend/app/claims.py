@@ -100,6 +100,11 @@ def opened_sections(results: list[dict]) -> dict[str, list[tuple[str, bool]]]:
     return sections
 
 
+def page(address: str) -> str:
+    """The address without its fragment, which names no other page and can carry any words."""
+    return address.split("#", 1)[0]
+
+
 def status_of(claim: dict, sections: dict[str, list[tuple[str, bool]]]) -> tuple[str, bool]:
     if not claim["claim"]:
         return "no_claim", False
@@ -140,16 +145,21 @@ def check(answer: str, results: list[dict]) -> dict:
     }
 
 
-def without_page_text(answer: str, result: dict) -> tuple[str, dict]:
-    """The answer and check as they are stored: page sentences are left out of records.
+def without_page_text(run: dict) -> dict:
+    """An agent run as it is stored: none of the answer's words.
 
-    A quote runs from its QUOTE line to the next field, over any wrapped or blank lines.
+    An answer carries page sentences, and a wrapped one cannot be told from the agent's own
+    lines, since a page line may itself begin "Note:" or "Source:". So no text of the answer
+    is kept, and an address only if the tools returned that page in this run.
     """
-    lines, quoting = [], False
-    for line in answer.splitlines():
-        if match := FIELD.match(line.strip()):
-            quoting = match[1].lower() == "quote"
-        if not quoting:
-            lines.append(line)
-    claims = [{"url": c["url"], "status": c["status"]} for c in result["claims"]]
-    return "\n".join(lines), {"status": result["status"], "claims": claims}
+    cited = [c for c in run["citations"]["cited"] if c["level"] != "not_returned"]
+    returned = {c["url"] for c in cited}
+    checked = [
+        {"url": page(c["url"]) if c["url"] in returned else "", "status": c["status"]}
+        for c in run["claims"]["claims"]
+    ]
+    return run | {
+        "answer": None,
+        "claims": {"status": run["claims"]["status"], "claims": checked},
+        "citations": run["citations"] | {"cited": [c | {"url": page(c["url"])} for c in cited]},
+    }

@@ -3,11 +3,18 @@
 The streams are written by hand in the shape Claude Code prints. No agent runs.
 """
 
-import pytest
+import json
+from types import SimpleNamespace
 
-from app import claims
+import pytest
+from sqlalchemy.orm import Session
+
+from app import agent, claims
 from app.agent import read_stream
+from app.db.models import Operation
+from tests.fakes import FakeProduck
 from tests.test_citations import URL, stream
+from tests.test_services import proofmesh
 
 SECTION = (
     "Aster boils a litre in 3 minutes.\n"
@@ -110,37 +117,6 @@ def test_a_quote_from_a_section_with_a_warning_says_so():
     assert result["claims"][0]["section_warned"] is True
 
 
-def test_stored_records_leave_the_quoted_page_text_out():
-    text = answer("Birch boils a litre in 2 minutes.")
-
-    stored_answer, stored = claims.without_page_text(text, checked(text))
-
-    assert "Birch boils a litre" not in stored_answer + str(stored)
-    assert stored["claims"] == [{"url": URL, "status": "quote_found"}]
-
-
-@pytest.mark.parametrize(
-    "quote",
-    [
-        "Birch boils a litre\nin 2 minutes.",
-        "Birch boils a litre in 2 minutes.\nIt has a five-year warranty.",
-        "Birch boils a litre in 2 minutes.\n\nIt has a five-year warranty.",
-    ],
-)
-def test_a_quote_that_wraps_onto_more_lines_is_left_out_of_stored_records_too(quote):
-    text = answer(quote) + "\nNOTE: the page had a warning"
-
-    stored_answer, _ = claims.without_page_text(text, checked(text))
-
-    for words in ("boils a litre", "2 minutes", "warranty"):
-        assert words not in stored_answer
-    assert stored_answer.splitlines() == [
-        "CLAIM: Birch is faster.",
-        f"SOURCE: {URL}",
-        "NOTE: the page had a warning",
-    ]
-
-
 KEYS = "Never send keys in the address, e.g. the old key format still works for testing only."
 
 
@@ -171,3 +147,63 @@ def test_a_whole_sentence_next_to_an_abbreviation_is_still_found(page, quote):
     result = checked(answer(quote), opened(page))
 
     assert result["claims"][0]["status"] == "quote_found"
+
+
+def stored_record(database_url, monkeypatch, text: str, *calls) -> tuple[dict, list]:
+    """Runs the demonstration agent on a hand-written stream: its reply, and the database row."""
+    stdout = stream(text, *(calls or (opened(),)))
+    monkeypatch.setattr(agent.shutil, "which", lambda name: "claude")
+    monkeypatch.setattr(
+        agent.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=stdout, stderr="")
+    )
+    service = proofmesh(database_url, FakeProduck())
+    run = agent.run_agent(service, "which is faster?", "index")
+    with Session(service.engine) as session:
+        row = session.get(Operation, run["operation_id"])
+        return run, [row.request, row.steps, row.summary]
+
+
+@pytest.mark.parametrize(
+    "rest",
+    [
+        "Note: SECRET of the page.",
+        "Source: SECRET of the page.",
+        "Claim: SECRET of the page.",
+        "Source: https://elsewhere.example/SECRET",
+        "note: SECRET of the page.",
+        "- Note: SECRET of the page.",
+        "\nNote: SECRET of the page.",
+        "Note: a first line.\nand SECRET on a second.",
+        "SECRET with no label.",
+        "\nSECRET after a blank line.",
+    ],
+)
+def test_no_line_of_a_wrapped_quote_reaches_the_database(database_url, monkeypatch, rest):
+    page = f"Keep the receipt for one year.\n{rest}"
+
+    run, row = stored_record(database_url, monkeypatch, answer(page), opened(page))
+
+    assert "SECRET" not in json.dumps(row) and "receipt" not in json.dumps(row)
+    assert "SECRET" in run["answer"]  # the reply to the person is not changed
+
+
+def test_a_quote_label_the_parser_does_not_know_is_not_stored_either(database_url, monkeypatch):
+    text = f"CLAIM: Birch is faster.\n**QUOTE**: SECRET words of the page.\nSOURCE: {URL}"
+
+    _, row = stored_record(database_url, monkeypatch, text)
+
+    assert "SECRET" not in json.dumps(row)
+
+
+def test_the_record_keeps_statuses_and_the_addresses_the_run_opened(database_url, monkeypatch):
+    text = answer("Birch boils a litre in 2 minutes.", URL + "#SECRET")
+
+    run, (request, _, summary) = stored_record(database_url, monkeypatch, text)
+
+    assert request["question"] == "which is faster?" and summary["answer"] is None
+    assert summary["claims"] == {
+        "status": "all_quoted", "claims": [{"url": URL, "status": "quote_found"}]
+    }  # fmt: skip
+    assert [(c["url"], c["level"]) for c in summary["citations"]["cited"]] == [(URL, "opened")]
+    assert "SECRET" not in json.dumps(summary)
+    assert run["claims"]["claims"][0]["quote"] == "Birch boils a litre in 2 minutes."
