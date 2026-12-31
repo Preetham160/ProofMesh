@@ -9,6 +9,7 @@ import type {
   Scope,
   Screening,
   Section,
+  Workflow,
 } from "@/lib/types";
 
 export async function findPages(query: string, scope: Scope, freshness: string) {
@@ -27,6 +28,10 @@ export async function openSection(url: string, sliceId: string) {
 
 export async function askAgent(question: string, scope: Scope) {
   return api<AgentRun>("/v1/agent", { question, scope }, 200_000);
+}
+
+export async function runWorkflow(query: string, scope: Scope) {
+  return api<Workflow>("/v1/workflow", { query, scope }, 240_000);
 }
 
 export async function previewReport(url: string) {

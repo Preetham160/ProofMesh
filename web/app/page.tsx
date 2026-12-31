@@ -1,44 +1,45 @@
-import { ShieldCheck } from "lucide-react";
-import Link from "next/link";
 import { Suspense } from "react";
 
 import { Workbench } from "@/components/search/workbench";
+import { SiteHeader } from "@/components/site-header";
 import { SystemStatus } from "@/components/system-status";
 
 export default function Home() {
   return (
-    <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-8 sm:px-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1">
-          <p className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-            <ShieldCheck aria-hidden className="size-4 text-emerald-400" />
-            ProofMesh
-          </p>
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+    <>
+      <SiteHeader current="/" />
+      <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-7 sm:px-6">
+        <div className="space-y-2">
+          <p className="text-sm font-medium text-primary">
             A trustworthy search engine for AI agents.
+          </p>
+          <h1 className="text-3xl leading-tight font-semibold tracking-tight text-balance sm:text-4xl">
+            Search smarter. Screen what your agents read.
           </h1>
+          <p className="max-w-3xl text-base leading-7 text-muted-foreground">
+            An agent-first search engine that retrieves relevant evidence, screens hidden
+            instructions and preserves source provenance. The screen is a heuristic, not full
+            protection.
+          </p>
         </div>
-        <nav className="flex gap-4 text-sm">
-          <Link href="/reliability" className="underline-offset-4 hover:underline">
-            Reliability and benchmark
-          </Link>
-        </nav>
-      </header>
 
-      <Workbench />
+        <Workbench />
 
-      <details className="overflow-hidden rounded-xl border border-border bg-card">
-        <summary className="cursor-pointer px-5 py-3 text-sm font-medium">System status</summary>
-        <Suspense
-          fallback={
-            <p role="status" className="px-5 py-4 text-sm text-muted-foreground">
-              Checking the API…
-            </p>
-          }
-        >
-          <SystemStatus />
-        </Suspense>
-      </details>
-    </main>
+        <details className="overflow-hidden rounded-xl border border-border bg-card">
+          <summary className="cursor-pointer px-5 py-4 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+            System status
+          </summary>
+          <Suspense
+            fallback={
+              <p role="status" className="px-5 py-4 text-sm text-muted-foreground">
+                Checking the API…
+              </p>
+            }
+          >
+            <SystemStatus />
+          </Suspense>
+        </details>
+      </main>
+    </>
   );
 }

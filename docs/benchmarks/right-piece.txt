@@ -1,0 +1,28 @@
+# Size of what an agent is handed to get one fact. No model; characters, not tokens.
+# Recorded 31 Dec 2026. First run of a method and question set fixed beforehand; a second run
+# gave identical output. Reproduce with: make measure (needs the network, no paid service).
+#
+# rfc6749, rfc7519 and rfc8446 are served as preformatted text: their headings are styled
+# <span> elements, not <h1>-<h6>. ProofMesh therefore sees one section and hands over the
+# whole page, plus JSON overhead. This is a limit of the slicer, which is frozen.
+
+Characters handed to an agent to get one fact (not tokens; no model is involved).
+
+page        whole page    find  inspect    open    total   saved  answer
+rfc6749        163,339   2,818      823 184,078  187,719  -14.9%  yes
+rfc7519         62,972   2,818      823  71,825   75,466  -19.8%  yes
+rfc8446        337,409   2,818      824 380,867  384,509  -14.0%  yes
+rfc9000        366,274   2,818    6,063   2,247   11,128   97.0%  yes
+rfc9110        449,108   2,818    5,670   3,313   11,801   97.4%  yes
+rfc9111         76,448   2,818    5,780   2,454   11,052   85.5%  yes
+
+pages measured: 6; answer in the opened section: 6 of 6
+all pages together: 681,675 of 1,455,550 characters (53.2% saved); median page 35.8%
+answered and at least 70% saved: 3 of 6
+
+https://www.rfc-editor.org/rfc/rfc6749.html  535362fa3b4ca668
+https://www.rfc-editor.org/rfc/rfc7519.html  d0ca0d6c6f8b7dfc
+https://www.rfc-editor.org/rfc/rfc8446.html  370ed8c0e6da22c8
+https://www.rfc-editor.org/rfc/rfc9000.html  2606485275c113d6
+https://www.rfc-editor.org/rfc/rfc9110.html  d431760660ea44e1
+https://www.rfc-editor.org/rfc/rfc9111.html  ce91ee9848d2b9ac

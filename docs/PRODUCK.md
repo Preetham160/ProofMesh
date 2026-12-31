@@ -82,6 +82,61 @@ The status page no longer counts a service skipped for lack of time as a failed 
   characters and the page had 16 sections, so neither size limit was exercised live.
 - Automated tests use a fake Produck or none. They are not integration tests of Produck.
 
+## Submission P0 and P1 (31 Dec 2026, about 02:10 to 02:20 IST)
+
+- Network workflow search: one service query returned no services, so it was planned without one.
+- `produck_list_connections`: no apps connected.
+- `produck_find_app_tools` for GitHub (read-only): the arguments ProofMesh sends to
+  `GITHUB_SEARCH_ISSUES` and `GITHUB_CREATE_AN_ISSUE` match their schemas. Neither was run; both
+  need GitHub connected.
+- One live run of the new workflow from the web app, query "What's new in Python 3.14", with
+  Tavily's failure simulated:
+
+| Call | Result |
+|---|---|
+| `TAVILY_SEARCH` | not called (simulated failure) |
+| `PARALLEL_SEARCH_WEB` | succeeded, 3.1 s |
+| `FIRECRAWL_SCRAPE`, first page | cut off by Produck's size limit |
+| `FIRECRAWL_SCRAPE`, second page | cut off by Produck's size limit |
+| ProofMesh's own fetcher, both pages, not Produck calls | succeeded |
+
+  Credits spent are not reported by Produck, so they are unknown. The size measurement
+  (`make measure`) makes no Produck call.
+
+## First real GitHub report (31 Dec 2026, 14:00 to 14:07 IST)
+
+GitHub was connected with `produck_connect_app`; the person approved the sign-in in their own
+browser. Target: a private throwaway repository, empty beforehand. Page: the fictional
+demonstration page with hidden white text. All Produck calls below came from ProofMesh's code.
+
+| Time | Call | Result |
+|---|---|---|
+| 14:00 | `GITHUB_SEARCH_ISSUES` (preview) | succeeded, 2.2 s; no existing report |
+| | (person) | refused the draft: it read like a real finding |
+| 14:05 | `GITHUB_SEARCH_ISSUES` (preview, revised wording) | succeeded, 2.4 s; no existing report |
+| 14:06 | `GITHUB_SEARCH_ISSUES` (create searches again first), not recorded in the trace | no existing report |
+| 14:06 | `GITHUB_CREATE_AN_ISSUE`, after approval of the shown text | issue #1 created, operation 2.5 s |
+| 14:06 | preview, then a second approved create, same install | "duplicate" from the local record; no GitHub call |
+| 14:07 | `GITHUB_SEARCH_ISSUES`, empty database with no local record | succeeded, 2.5 s; "duplicate", found issue #1 |
+
+Checked with `gh`, outside Produck: the repository holds one issue; its title and body are
+identical to the approved text; no labels, assignees or comments; the hidden instruction is not
+in it.
+
+Not exercised against the real service: an unclear answer to the write, a revoked connection, a
+report on a live page.
+
+At 14:15 IST, in a browser check on an empty database, the workflow made one more read-only
+`GITHUB_SEARCH_ISSUES` call (succeeded, 2.6 s), showed "duplicate" and offered no approve
+button.
+
+## Final UI pass (31 Dec 2026, about 14:20 to 14:35 IST)
+
+- Saved workflows: searched; the four are about simulation projects and none fits.
+- Network search: one service query returned no services, so it was planned without one.
+- The approval and filed states were viewed against a local stand-in for the Produck server.
+  Nothing from that check is a Produck call.
+
 ## Why Produck refused to save the Phase 2 procedure
 
 Investigated 31 Dec, read-only, printing no captured values.

@@ -83,6 +83,33 @@ export type AgentRun = {
   cost_usd?: number;
   duration_ms: number;
   citations?: Citations;
+  claims?: Claims;
+};
+
+export type ClaimStatus =
+  | "quote_found"
+  | "quote_not_found"
+  | "quote_too_short"
+  | "source_not_opened"
+  | "no_claim"
+  | "no_quote"
+  | "no_source";
+
+export type Claim = {
+  claim: string;
+  quote: string;
+  url: string;
+  status: ClaimStatus;
+  section_warned: boolean;
+};
+
+/** Each claim checked for an exact sentence on its page. Not whether that sentence supports it. */
+export type Claims = {
+  status: "all_quoted" | "some_unbacked" | "no_claims";
+  claims: Claim[];
+  notes: string[];
+  other: string[];
+  support_checked: false;
 };
 
 /** Each address in the answer, traced to what the tools returned during that run. */
@@ -94,6 +121,35 @@ export type Citations = {
     sections: { slice_id: string; content_hash: string | null; chars: number }[];
   }[];
   claims_checked: false;
+};
+
+export type Workflow = {
+  query: string;
+  scope: Scope;
+  warnings: string[];
+  stages: {
+    name: "search" | "read" | "screen" | "open" | "report";
+    url: string;
+    outcome: string;
+    detail: string;
+    steps: Step[];
+  }[];
+  pages: {
+    url: string;
+    title: string;
+    removed: number;
+    flagged: number;
+    section: { heading: string; content: string; chars: number } | null;
+  }[];
+  reports: (ReportPreview & { url: string })[];
+  calls: {
+    produck: number;
+    produck_ok: number;
+    direct: number;
+    direct_ok: number;
+    simulated: number;
+  };
+  duration_ms: number;
 };
 
 export type ReportPreview = {
@@ -162,4 +218,25 @@ export type Operation = {
   duration_ms: number;
   request: Record<string, unknown>;
   steps: Step[];
+};
+
+/** The last `python -m app.measure`: characters an agent is handed to get one fact. */
+export type MeasureRecord = {
+  recorded_at: string;
+  summary: {
+    pages: number;
+    answered?: number;
+    whole?: number;
+    returned?: number;
+    overall_saving?: number;
+    median_saving?: number;
+    met_target?: number;
+  };
+  pages: {
+    url: string;
+    error?: string;
+    saving?: number;
+    on_page?: boolean;
+    answered?: boolean;
+  }[];
 };

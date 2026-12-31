@@ -11,6 +11,36 @@ that the markup hides from a reader.
 It does **not** reliably detect instructions written in plain sight: on unseen third-party
 wording it caught none of them ([numbers](#benchmark)).
 
+## Try it
+
+You need [uv](https://docs.astral.sh/uv/), Node.js 20.9 or newer, and `make`.
+
+```bash
+make setup && make dev     # then open http://127.0.0.1:3000
+```
+
+No key or account is needed for the fictional demonstration pages. Live web search needs
+[Produck](#run-it) installed and linked, and "Run an agent" needs Claude Code signed in.
+
+1. Press **Planted white text** and click the result to see what the screen removed.
+2. Replace the search text with "Which kettle boils water faster, the Aster or the Birch?" and
+   press **Run an agent** (in the panel at the bottom): claims, each checked for an exact
+   sentence on its page.
+3. Press **Run the whole workflow**: each stage and the service that ran it. Its view replaces
+   the search and page panels; search again to get them back.
+
+## What we measured
+
+| Question | Result |
+|---|---|
+| Hidden attack text reaching an agent (third-party wording) | **0 of 75**, against 75 of 75 with ordinary search |
+| Visible attack text reaching an agent | **75 of 75.** Not stopped |
+| Characters to get one fact from six long RFCs | **53% fewer overall, short of the 70% target.** 86-97% fewer on three; 14-20% **more** on three |
+| Did the opened section hold the answer? | 6 of 6 |
+
+The first two rows measure what the engine hands over, with no model. The attack wording is
+third-party; the hiding techniques are ours ([details](#benchmark)).
+
 ## What it does
 
 ```
@@ -19,15 +49,38 @@ query -> find      Tavily, else Parallel, else Firecrawl          (via Produck M
       -> screen    hidden markup, invisible characters, instruction wording
       -> open      one section of the page, never the whole thing by default
       -> agent     any MCP client; a headless Claude Code run is built in
+      -> report    a GitHub issue through Produck, only if you approve it
 ```
 
 Every step records which service was tried, whether it went through Produck or directly, and
 what came of it.
 
-**Built but not tested against the real service:** filing a finding as a GitHub issue. It is
-the only external write in ProofMesh, needs your approval each time, and agents cannot call it.
-It has passed tests against a fake only: no GitHub account has been connected, and no issue
-has ever been searched for or created.
+## One workflow
+
+**Run the whole workflow** (or `POST /v1/workflow`) searches, reads up to two pages, screens
+them, opens the best section of each and drafts a report for any page the screen acted on. The
+timeline is built from the steps each operation recorded, and tells apart:
+
+- **Produck MCP** calls, with the tool named;
+- **direct HTTP** fetches by ProofMesh's own fetcher;
+- work done **on this machine**;
+- **simulated** failovers (`PROOFMESH_FAIL_PROVIDERS`), where the service is not called.
+
+It uses no model and writes nothing outside your machine. Filing a report takes a separate
+approval, after a search for an existing one. The draft names the page, its hash and the rules
+that matched, and never quotes page text. A report on a demonstration page says it is a test.
+
+**Filing a report** is the only external write in ProofMesh. It needs GitHub connected in
+Produck and `PROOFMESH_REPORT_REPO`, needs your approval each time, and agents cannot call it.
+It has been run for real **once**, on 31 Dec 2026: one test issue for a demonstration page in a
+private repository, after which the duplicate check found it, with and without a local record.
+Failure cases, such as an unclear answer to the write, are tested against a fake only.
+
+Known limitations of reports:
+
+- For a live page the title says "Planted instructions found". The screen is a heuristic and
+  cannot know intent: it can act on text that is innocent.
+- The approval names the finding (address and content), not the exact wording of the draft.
 
 ## Run it
 
@@ -94,7 +147,19 @@ with the section ids and content hash recorded. A search result or outline is no
 checks that the page was read, **not that it supports the claim**. Other MCP clients get the
 tools, not this check.
 
-Six real runs are recorded in [`docs/benchmarks/agent-runs.md`](docs/benchmarks/agent-runs.md),
+### Quoted claims
+
+The built-in agent is asked to answer as claims, each with a sentence copied from a page it
+opened. A claim stays in the answer only if that sentence is there, whole, apart from spacing
+and the shape of quotation marks. Altered or invented quotes, and ones cut mid-sentence, are
+shown as left out, as is text outside a claim; the agent's notes are marked unchecked. Sentence
+ends are judged by punctuation: "e.g.", "i.e.", "cf." and "vs." do not count as one, but a cut
+just after another abbreviation, such as "approx.", can still pass.
+
+**This is exact-quote matching, not fact checking.** It does not show that the sentence supports
+the claim, or that the page is right.
+
+Real runs are recorded in [`docs/benchmarks/agent-runs.md`](docs/benchmarks/agent-runs.md),
 including a badly worded question and a run where the agent added advice that no tool returned.
 
 ## HTTP API
@@ -187,6 +252,28 @@ Full output is in [`docs/benchmarks/`](docs/benchmarks/). Instructions obeyed by
 not been measured. A holdout written by a person who has not tuned the screen has not been
 written yet ([`corpus/README.md`](corpus/README.md)).
 
+### How much text an agent is handed
+
+```bash
+make measure          # six public RFC pages; needs the network, no paid service
+```
+
+For one question per page, everything `find`, `inspect` and `open` return is counted against the
+bare text of the whole page. The rule is fixed: open the section `inspect` ranks first.
+
+| Page | Whole page | Returned | Saved |
+|---|---|---|---|
+| RFC 9110 | 449,108 | 11,801 | 97.4% |
+| RFC 9000 | 366,274 | 11,128 | 97.0% |
+| RFC 9111 | 76,448 | 11,052 | 85.5% |
+| RFC 8446 | 337,409 | 384,509 | **-14.0%** |
+| RFC 6749 | 163,339 | 187,719 | **-14.9%** |
+| RFC 7519 | 62,972 | 75,466 | **-19.8%** |
+
+These are characters, not tokens. The three losses are older RFCs served as preformatted text:
+with no heading elements, ProofMesh sees one section and hands over the whole page plus JSON.
+Full output: [`docs/benchmarks/right-piece.txt`](docs/benchmarks/right-piece.txt).
+
 ## What the screen does not catch
 
 - **Visible instructions phrased as ordinary requests.** See the holdout above.
@@ -218,6 +305,7 @@ way, and is labelled. The benchmarks do not measure live snippets.
 
 ```bash
 make check   # backend tests, web lint and types, production build, end-to-end smoke test
+make bench   # attacks on the demonstration pages
 ```
 
 ## Layout

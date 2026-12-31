@@ -452,3 +452,18 @@ replay, Passport. The MCP server replaces the agent loop as the way an agent is 
 - Citations of the built-in agent are checked against what `open` returned. This is not claim
   checking, which is still not done.
 - The screen, slicer, extractor and benchmark code are unchanged (rules `bbcef354`).
+
+## 22. Submission roadmap, P0 and P1 (31 Dec 2026, approved about 02:10 IST)
+
+- One visible workflow (`app/workflow.py`) for people: search, read, screen, open, draft a
+  report. It adds no agent tool; agents still have `find`, `inspect` and `open` only.
+- The demonstration agent answers as quoted claims, checked for an exact whole sentence
+  (`app/claims.py`). This is the start of theme blocker 2, not claim-support checking.
+- Theme blocker 1 is measured (`app/measure.py`, outside the frozen benchmark): 53% fewer
+  characters overall on six RFCs, short of 70%. Pages without heading elements are not sliced.
+  `slicing.py` is frozen, so this is recorded and not fixed.
+- Old-page supersession, spam, charts and role-aware live ranking are left out.
+- 31 Dec, 14:06 IST: the report step ran against GitHub once (section 20 said it had not).
+  Reports on demonstration pages are labelled as tests.
+- Open limitation: a live-page report is titled "Planted instructions found", which claims more
+  than a heuristic screen can know. Left as is for now.
