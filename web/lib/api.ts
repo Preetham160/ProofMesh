@@ -16,7 +16,10 @@ export async function api<T>(
   // This app is for one person on this machine. Refusing other host names stops a page
   // elsewhere from driving it by pointing its own domain at 127.0.0.1.
   const host = (await headers()).get("host") ?? "";
-  if (!LOCAL_HOST.test(host)) {
+  // The public demo names its one address in PROOFMESH_PUBLIC_HOST. It holds only the
+  // demonstration pages and has no service that spends credits or writes anywhere.
+  const publicHost = process.env.PROOFMESH_PUBLIC_HOST;
+  if (!LOCAL_HOST.test(host) && !(publicHost && host === publicHost)) {
     return { ok: false, error: "This app only answers on this machine." };
   }
   const token = process.env.PROOFMESH_API_TOKEN;
