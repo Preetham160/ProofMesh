@@ -36,6 +36,18 @@ async function ApiStatus() {
   );
 }
 
+/** Only on the public demo, so that what is switched off there is not read as broken. */
+async function DemoNote() {
+  await connection();
+  if (!process.env.PROOFMESH_PUBLIC_HOST) return null;
+  return (
+    <p className="border-b border-border bg-muted px-4 py-2 text-center text-xs text-subtle">
+      Public demo on fictional pages. Live web search, the agent and GitHub reports are switched off
+      here, so Produck shows as unreachable.
+    </p>
+  );
+}
+
 /** Top bar on wide screens; on a phone the same four pages sit under the thumb. */
 export function SiteHeader({ current }: { current: Page }) {
   return (
@@ -75,6 +87,9 @@ export function SiteHeader({ current }: { current: Page }) {
           </div>
         </div>
       </header>
+      <Suspense fallback={null}>
+        <DemoNote />
+      </Suspense>
       <nav
         aria-label="Pages, at the foot of the screen"
         className="fixed inset-x-0 bottom-0 z-30 grid h-16 grid-cols-4 border-t border-border bg-card/95 backdrop-blur-md md:hidden"
