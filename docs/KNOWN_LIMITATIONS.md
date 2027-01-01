@@ -44,9 +44,8 @@ protection, and everything it returns is still untrusted.
   heuristic can know.
 - The draft names the page's address, which the page's author chose.
 - Approval names the finding (address and content), not the exact wording of the draft.
-- One issue has been created for real. Reading it back was added afterwards and was checked
-  against that issue with a read only. **Create followed by read-back has not run for real** as
-  one operation, and unclear or failed writes are tested against a fake only.
+- Two test issues have been created for real. Create followed by read-back has run for real as
+  one operation once (1 Jan 2027). Unclear or failed writes are tested against a fake only.
 
 ## Not measured, not built
 

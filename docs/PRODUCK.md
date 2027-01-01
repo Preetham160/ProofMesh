@@ -187,3 +187,21 @@ Investigated 31 Dec, read-only, printing no captured values.
 - The Reliability page once reported "Produck unreachable"; a reload showed it linked.
 - The run's stored operations hold no `GITHUB_CREATE_AN_ISSUE` call, and the report repository
   still lists only issue #1.
+
+## Demo video recording (1 Jan 2027, about 11:10 IST)
+
+- Live-web workflow with Tavily's failure simulated: `PARALLEL_SEARCH_WEB` succeeded,
+  `FIRECRAWL_SCRAPE` was truncated, and ProofMesh's own fetcher (not a Produck call) read the page.
+- After one approval in the web app, on the fictional standing-desk finding:
+  `GITHUB_SEARCH_ISSUES`, then `GITHUB_CREATE_AN_ISSUE`, then `GITHUB_GET_AN_ISSUE`, all ok
+  (about 7.8 s together). Title and body read back matched the draft. This is the first time create
+  and read-back ran for real as one operation.
+- One test issue was created (#2 in the private test repository). The write was not repeated.
+
+## Pre-submission check (1 Jan 2027, about 12:20 IST)
+
+- `make check` passed (237 tests, lint, types, build, smoke).
+- One live-web workflow: `TAVILY_SEARCH` ok; `FIRECRAWL_SCRAPE` truncated on both pages, and
+  ProofMesh's own fetcher (not a Produck call) read them.
+- `GITHUB_SEARCH_ISSUES` ok for a report preview. Nothing was written to GitHub.
+- The built-in agent ran on the local index with its three read-only tools.

@@ -92,5 +92,6 @@ All five are done. Checked afterwards:
   stopping the API.
 
 Still open: no agent comparison of ordinary search against ProofMesh, no person-written holdout,
-and create-then-read-back has not run for real as one operation.
+and create-then-read-back had not run for real as one operation (it did on 1 Jan 2027, see
+[PRODUCK.md](PRODUCK.md)).
 

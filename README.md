@@ -93,8 +93,8 @@ The backend starts `produck mcp` itself and calls `produck_run_app_tool`. Detail
 | Page reading fallback | Produck MCP: Tavily extract | probe script only |
 | Page reading | direct HTTP (own fetcher, **not** Produck) | yes |
 | Duplicate search for a report | Produck MCP: `GITHUB_SEARCH_ISSUES` (read) | yes |
-| Filing a report | Produck MCP: `GITHUB_CREATE_AN_ISSUE` (write, needs approval) | once |
-| Reading the issue back | Produck MCP: `GITHUB_GET_AN_ISSUE` (read) | on the existing issue |
+| Filing a report | Produck MCP: `GITHUB_CREATE_AN_ISSUE` (write, needs approval) | yes, two test issues |
+| Reading the issue back | Produck MCP: `GITHUB_GET_AN_ISSUE` (read) | yes |
 | Screening, slicing, ranking, checks | this machine | n/a |
 
 ## One workflow
@@ -116,11 +116,10 @@ that matched, and never quotes page text. A report on a demonstration page says 
 Produck and `PROOFMESH_REPORT_REPO`, needs your approval each time, and agents cannot call it.
 The screen shows the stages: previewed, awaiting approval, submitted, verified (the issue is read
 back and compared), or duplicate or failed.
-It has been run for real **once**, on 31 Dec 2026: one test issue for a demonstration page in a
-private repository, after which the duplicate check found it, with and without a local record.
-The read-back was added later and matched that issue; a create followed by a read-back has not
-run for real as one operation. Failure cases, such as an unclear answer to the write, are tested
-against a fake only.
+It has been run for real twice, each time a test issue for a demonstration page in a private
+repository. After the first (31 Dec 2026) the duplicate check found it, with and without a local
+record. The second (1 Jan 2027) ran the whole path as one operation: search, create, read back,
+match. Failure cases, such as an unclear answer to the write, are tested against a fake only.
 
 Known limitations of reports:
 
@@ -145,8 +144,8 @@ Open <http://127.0.0.1:3000>. If a port is taken: `API_PORT=8200 WEB_PORT=3200 m
 
 ### Settings
 
-Set these in the environment or in `.env` (copy `.env.example`). All are optional for the demo
-pages.
+Set these in the environment or in a `.env` file you create in the project's top folder (git
+ignores it). All are optional for the demo pages.
 
 | Variable | For |
 |---|---|
