@@ -2,6 +2,10 @@
 
 **A trustworthy search engine for AI agents.**
 
+**Live demo:** <https://proofmesh-nu9o.onrender.com>. It holds only the fictional demonstration
+pages: live web search, the agent and GitHub reports are switched off there, so it makes no Produck
+calls. It runs on a free server, so the first visit after a quiet spell can take about a minute.
+
 **The problem.** Agents read the web with tools made for people. A page can carry text no reader
 sees, including instructions aimed at the agent, and ordinary retrieval passes it straight on.
 
@@ -244,7 +248,9 @@ credits. `/v1/inspect` returns an outline, provenance and warnings, never page t
 | HTTP API | Anything on this machine holding the token | Bound to 127.0.0.1, bearer token on every `/v1` route, Host check. No token configured means closed |
 | Web app | You, on this machine | Bound to 127.0.0.1, Host check; the token stays server side |
 
-This is a single-user local tool. It is not safe to expose to a network as it stands.
+This is a single-user local tool. It is not safe to expose to a network as it stands. The public
+demo is a cut-down build (`Dockerfile`, `deploy/start.sh`) with no Produck, Claude Code or report
+repository, and its visitors share one activity log.
 Live searches and page addresses are sent to the search and scraping services. Private,
 loopback and link-local addresses are refused before any service sees them. An agent that
 also holds secrets or other tools could be talked into putting data in an address it asks
